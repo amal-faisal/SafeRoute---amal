@@ -46,8 +46,9 @@ function RouteForm({ onRouteCalculated, setLoading, setError }) {
         lat: geocodeData.features[0].center[1]
       };
 
-      // Call serverless function to calculate safe route
-      const response = await fetch('/api/route', {
+      // Call backend API to calculate safe route
+      const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001';
+      const response = await fetch(`${API_URL}/api/route`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
