@@ -1,4 +1,4 @@
-const MAPBOX_TOKEN = process.env.MAPBOX_TOKEN; // Changed from VITE_MAPBOX_TOKEN
+const MAPBOX_TOKEN = process.env.VITE_MAPBOX_TOKEN;
 
 async function calculateSafeRoute({ origin, destination, safetyLevel, timeOfDay }) {
   // Get standard Mapbox route
