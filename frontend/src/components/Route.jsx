@@ -106,24 +106,24 @@ const Route = ({
     return (
         <div className="w-100 px-4 py-5 flex flex-col gap-5 bg-white rounded-xl">
             <div>
-                <label className="block text-sm font-medium mb-2">
+                <label className="block text-sm font-medium mb-2 text-gray-700">
                     Your location
                 </label>
                 <input
                     placeholder="Current location"
-                    className="w-full px-3 py-2 border border-gray-400 rounded-lg"
+                    className="w-full px-3 py-2 border border-gray-400 rounded-lg text-gray-900 bg-gray-50"
                     value={origin ? 'Using current location' : ''}
                     onChange={() => { }}
                     readOnly
                 />
             </div>
             <div>
-                <label className="block text-sm font-medium mb-2">
+                <label className="block text-sm font-medium mb-2 text-gray-700">
                     Destination
                 </label>
                 <input
                     placeholder="Enter Destination"
-                    className="w-full px-3 py-2 border border-gray-400 rounded-lg"
+                    className="w-full px-3 py-2 border border-gray-400 rounded-lg text-gray-900"
                     value={destination}
                     onChange={(e) => setDestination(e.target.value)}
                 />
