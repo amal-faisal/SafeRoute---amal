@@ -1,21 +1,37 @@
 const MAPBOX_TOKEN = process.env.VITE_MAPBOX_TOKEN;
 
 async function calculateSafeRoute({ origin, destination, safetyLevel, timeOfDay }) {
-  // Get standard Mapbox route
-  const mapboxUrl = `https://api.mapbox.com/directions/v5/mapbox/walking/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?geometries=geojson&steps=true&access_token=${MAPBOX_TOKEN}`;
+  // Calculate straight-line distance to check if it's walkable
+  const distance = calculateDistance(origin, destination);
+  console.log(`Straight-line distance between points: ${(distance / 1000).toFixed(2)} km`);
+  
+  // Check if distance is too far for walking (more than 50km is unrealistic for walking)
+  if (distance > 50000) { // More than 50km
+    const distanceKm = (distance / 1000).toFixed(1);
+    throw new Error(`DISTANCE_TOO_FAR:${distanceKm}`);
+  }
 
-  console.log('Calling Mapbox Directions API:', mapboxUrl); // Debug log
+  // Get standard Mapbox route with full detail geometry
+  // NOTE: Removed steps=true as it may interfere with geometry
+  const mapboxUrl = `https://api.mapbox.com/directions/v5/mapbox/walking/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?geometries=geojson&overview=full&access_token=${MAPBOX_TOKEN}`;
+
+  // console.log('Calling Mapbox Directions API');
+  // console.log('Origin coordinates:', origin.lng, origin.lat);
+  // console.log('Destination coordinates:', destination.lng, destination.lat);
 
   const response = await fetch(mapboxUrl);
   const data = await response.json();
 
-  console.log('Mapbox API response:', data); // Debug log
+  // console.log('Mapbox API response code:', data.code);
+  // console.log('Number of routes returned:', data.routes?.length || 0);
 
   if (!data.routes || data.routes.length === 0) {
     throw new Error('No route found');
   }
 
   const standardRoute = data.routes[0];
+  console.log('Route geometry type:', standardRoute.geometry.type);
+  console.log('Route has', standardRoute.geometry.coordinates.length, 'coordinate points');
 
   // Apply safety scoring to route segments
   const safetyWeight = getSafetyWeight(safetyLevel);
@@ -47,6 +63,22 @@ function getSafetyWeight(level) {
     safest: 0.9
   };
   return weights[level] || weights.balanced;
+}
+
+// Calculate distance between two points using Haversine formula
+function calculateDistance(point1, point2) {
+  const R = 6371e3; // Earth's radius in meters
+  const φ1 = point1.lat * Math.PI / 180;
+  const φ2 = point2.lat * Math.PI / 180;
+  const Δφ = (point2.lat - point1.lat) * Math.PI / 180;
+  const Δλ = (point2.lng - point1.lng) * Math.PI / 180;
+
+  const a = Math.sin(Δφ / 2) * Math.sin(Δφ / 2) +
+    Math.cos(φ1) * Math.cos(φ2) *
+    Math.sin(Δλ / 2) * Math.sin(Δλ / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+  return R * c; // Distance in meters
 }
 
 async function scoreRouteForSafety(route, timeOfDay, safetyWeight) {

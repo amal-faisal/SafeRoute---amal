@@ -4,6 +4,7 @@ import Header from './components/Header';
 import Route from './components/Route';
 import SafetyInsights from './components/SafetyInsights';
 import RouteSummary from './components/RouteSummary';
+import ErrorMessage from './components/ErrorMessage';
 import './App.css';
 import SafetyLevel from './components/SafetyLevel';
 
@@ -20,6 +21,8 @@ function App() {
 
   return (
     <>
+      <ErrorMessage error={error} onDismiss={() => setError(null)} />
+      
       <div className="fixed inset-0 z-0">
         <MapComponent route={route} />
       </div>
@@ -34,11 +37,6 @@ function App() {
             setLoading={setLoading}
             setError={setError}
           />
-          {error && (
-            <div className="mt-2 bg-red-100 text-red-700 px-3 py-2 rounded">
-              {error}
-            </div>
-          )}
           {loading && (
             <div className="mt-2 bg-slate-900/80 text-white px-3 py-2 rounded">
               Calculating safe route...
