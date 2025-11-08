@@ -64,6 +64,9 @@ function RouteForm({ onRouteCalculated, setLoading, setError }) {
         throw new Error(errorData.message || 'Failed to calculate route');
       }
 
+      console.log('ROUTEFORM /api/route response', data);
+
+
       const routeData = await response.json();
       onRouteCalculated(routeData);
     } catch (err) {

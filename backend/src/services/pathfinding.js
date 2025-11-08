@@ -1,4 +1,5 @@
 const MAPBOX_TOKEN = process.env.VITE_MAPBOX_TOKEN;
+const OVERPASS_API_URL = process.env.OVERPASS_API_URL || 'https://overpass-api.de/api/interpreter';
 
 async function calculateSafeRoute({ origin, destination, safetyLevel, timeOfDay }) {
   // Get standard Mapbox route
@@ -53,8 +54,11 @@ async function scoreRouteForSafety(route, timeOfDay, safetyWeight) {
   let totalSafetyScore = 100;
   const coordinates = route.geometry.coordinates;
 
+  let litSegments = 0;
+  let unlitSegments = 0;
+
   // Score based on route characteristics
-  for (let i = 0; i < coordinates.length - 1; i++) {
+  for (let i = 0; i < coordinates.length - 1; i += 2) {
     const segment = {
       start: coordinates[i],
       end: coordinates[i + 1]
@@ -62,6 +66,11 @@ async function scoreRouteForSafety(route, timeOfDay, safetyWeight) {
 
     // Check lighting (mock data - replace with real OSM data later)
     const hasLighting = await checkLighting(segment);
+    console.log('Segment', i, 'hasLighting =', hasLighting);
+
+    if (hasLighting) litSegments++;
+    else unlitSegments++;
+
     if (!hasLighting && isNightTime(timeOfDay)) {
       totalSafetyScore -= 5;
     }
@@ -88,14 +97,18 @@ async function scoreRouteForSafety(route, timeOfDay, safetyWeight) {
         distance: route.distance,
         safetyScore: adjustedScore,
         safetyLevel: getSafetyLevel(adjustedScore),
-        explanation: generateExplanation(route, adjustedScore, safetyWeight)
+        explanation: generateExplanation(route, adjustedScore, safetyWeight),
+        litSegments,
+        unlitSegments
       }
     }],
     safetyScore: adjustedScore,
     duration: route.duration,
     distance: route.distance,
     safetyLevel: getSafetyLevel(adjustedScore),
-    explanation: generateExplanation(route, adjustedScore, safetyWeight)
+    explanation: generateExplanation(route, adjustedScore, safetyWeight),
+    litSegments,
+    unlitSegments
   };
 }
 
@@ -104,9 +117,50 @@ function isNightTime(hour) {
 }
 
 async function checkLighting(segment) {
-  // TODO: Query OpenStreetMap Overpass API for lighting=yes tags
-  // For now, mock data: assume 70% of streets have lighting
-  return Math.random() > 0.3;
+  const [lng1, lat1] = segment.start;
+  const [lng2, lat2] = segment.end;
+
+  // Overpass uses (south,west,north,east)
+  const south = Math.min(lat1, lat2);
+  const north = Math.max(lat1, lat2);
+  const west = Math.min(lng1, lng2);
+  const east = Math.max(lng1, lng2);
+
+  const padding = 0.0005;
+  const bbox = [
+    south - padding,
+    west - padding,
+    north + padding,
+    east + padding
+  ];
+
+  const query = `
+    [out:json][timeout:10];
+    (
+      way["highway"]["lit"](${bbox[0]},${bbox[1]},${bbox[2]},${bbox[3]});
+      node["highway"="street_lamp"](${bbox[0]},${bbox[1]},${bbox[2]},${bbox[3]});
+    );
+    out 1;
+  `;
+
+  console.log('checkLighting -> bbox', bbox);
+
+  const response = await fetch(OVERPASS_API_URL, {
+    method: 'POST',
+    body: query
+  });
+
+  if (!response.ok) {
+    console.error('Overpass lighting ERROR, assuming lit:', await response.text());
+    return true; // fallback
+  }
+
+  const data = await response.json();
+  const lit = Array.isArray(data.elements) && data.elements.length > 0;
+
+  console.log('checkLighting -> lit?', lit, 'for bbox', bbox);
+
+  return lit;
 }
 
 async function getNearbyPOIs(segment) {
