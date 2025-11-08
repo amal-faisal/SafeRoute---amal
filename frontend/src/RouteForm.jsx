@@ -18,7 +18,7 @@ function RouteForm({ onRouteCalculated, setLoading, setError }) {
         },
         (error) => {
           console.error('Error getting location:', error);
-          setError('Unable to get your location. Please enable location services.');
+          setError(mapGeolocationError(error));
         }
       );
     } else {

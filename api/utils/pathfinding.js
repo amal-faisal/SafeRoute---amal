@@ -1,8 +1,8 @@
-const MAPBOX_TOKEN = process.env.MAPBOX_TOKEN;
+const VITE_MAPBOX_TOKEN = process.env.VITE_MAPBOX_TOKEN;
 
 export async function calculateSafeRoute({ origin, destination, safetyLevel, timeOfDay }) {
   // Get standard Mapbox route
-  const mapboxUrl = `https://api.mapbox.com/directions/v5/mapbox/walking/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?geometries=geojson&steps=true&access_token=${MAPBOX_TOKEN}`;
+  const mapboxUrl = `https://api.mapbox.com/directions/v5/mapbox/walking/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?geometries=geojson&steps=true&access_token=${VITE_MAPBOX_TOKEN}`;
   
   const response = await fetch(mapboxUrl);
   const data = await response.json();
