@@ -1,6 +1,6 @@
 const MAPBOX_TOKEN = process.env.MAPBOX_TOKEN;
 
-export async function calculateSafeRoute({ origin, destination, safetyLevel, timeOfDay }) {
+async function calculateSafeRoute({ origin, destination, safetyLevel, timeOfDay }) {
   // Get standard Mapbox route
   const mapboxUrl = `https://api.mapbox.com/directions/v5/mapbox/walking/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?geometries=geojson&steps=true&access_token=${MAPBOX_TOKEN}`;
   
@@ -84,14 +84,14 @@ async function scoreRouteForSafety(route, timeOfDay, safetyWeight) {
         distance: route.distance,
         safetyScore: adjustedScore,
         safetyLevel: getSafetyLevel(adjustedScore),
-        explanation: generateExplanation(route, adjustedScore, safetyWeight, safetyLevel)
+        explanation: generateExplanation(route, adjustedScore, safetyWeight)
       }
     }],
     safetyScore: adjustedScore,
     duration: route.duration,
     distance: route.distance,
     safetyLevel: getSafetyLevel(adjustedScore),
-    explanation: generateExplanation(route, adjustedScore, safetyWeight, safetyLevel)
+    explanation: generateExplanation(route, adjustedScore, safetyWeight)
   };
 }
 
@@ -123,16 +123,16 @@ function getSafetyLevel(score) {
   return 'Low';
 }
 
-function generateExplanation(route, safetyScore, safetyWeight, safetyLevel) {
+function generateExplanation(route, safetyScore, safetyWeight) {
   const durationMinutes = Math.round(route.duration / 60);
   const distanceKm = (route.distance / 1000).toFixed(2);
   const safetyRating = getSafetyLevel(safetyScore);
   
   let explanation = `This route takes ${durationMinutes} minutes (${distanceKm} km) and has a ${safetyRating} safety rating`;
   
-  if (safetyLevel === 'safest') {
+  if (safetyWeight >= 0.8) {
     explanation += '. It prioritizes well-lit main roads and areas with active businesses.';
-  } else if (safetyLevel === 'balanced') {
+  } else if (safetyWeight >= 0.4) {
     explanation += '. It balances speed and safety considerations.';
   } else {
     explanation += '. This is the fastest route available.';
@@ -140,3 +140,5 @@ function generateExplanation(route, safetyScore, safetyWeight, safetyLevel) {
   
   return explanation;
 }
+
+module.exports = { calculateSafeRoute };
