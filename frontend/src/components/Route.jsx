@@ -78,7 +78,7 @@ const Route = ({
 
     // Fetch suggestions from Search Box API
     const fetchSuggestions = async (query) => {
-        if (!query || query.length < 3) {
+        if (!query || query.length < 1) {
             setSuggestions([]);
             setShowSuggestions(false);
             return;
