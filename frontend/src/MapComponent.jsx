@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
-import Map, { Marker, GeolocateControl } from 'react-map-gl';
+import React, { useState, useEffect, useRef } from 'react';
+import Map, { Source, Layer, Marker, GeolocateControl } from 'react-map-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 
-function MapComponent() {
+function MapComponent({ route }) {
   const [viewState, setViewState] = useState({
     longitude: -73.9973,
     latitude: 40.7308,
@@ -10,6 +10,7 @@ function MapComponent() {
   });
 
   const [userLocation, setUserLocation] = useState(null);
+  const mapRef = useRef(null);
 
   const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;
 
@@ -32,27 +33,100 @@ function MapComponent() {
     }
   }, []);
 
+  // Fit map to route bounds when route is loaded
+  useEffect(() => {
+    if (route && route.features && route.features[0] && mapRef.current) {
+      const coordinates = route.features[0].geometry.coordinates;
+      
+      // Calculate bounds
+      const bounds = coordinates.reduce(
+        (bounds, coord) => {
+          return [
+            [Math.min(bounds[0][0], coord[0]), Math.min(bounds[0][1], coord[1])],
+            [Math.max(bounds[1][0], coord[0]), Math.max(bounds[1][1], coord[1])]
+          ];
+        },
+        [[coordinates[0][0], coordinates[0][1]], [coordinates[0][0], coordinates[0][1]]]
+      );
+
+      mapRef.current.fitBounds(bounds, {
+        padding: 80,
+        duration: 1000
+      });
+    }
+  }, [route]);
+
+  // Route line layer style
+  const routeLayerStyle = {
+    id: 'route',
+    type: 'line',
+    paint: {
+      'line-color': route?.safetyScore >= 80 ? '#10b981' : route?.safetyScore >= 60 ? '#f59e0b' : '#ef4444',
+      'line-width': 5,
+      'line-opacity': 0.8
+    }
+  };
+
   return (
-    <Map
-      {...viewState}
-      onMove={(evt) => setViewState(evt.viewState)}
-      mapboxAccessToken={MAPBOX_TOKEN}
-      mapStyle="mapbox://styles/mapbox/dark-v11"
-      style={{ width: '100%', height: '100%' }}
-    >
-      {userLocation && (
-        <Marker 
-          longitude={userLocation.longitude} 
-          latitude={userLocation.latitude} 
-          color="#4A90E2"
+    <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+      <Map
+        ref={mapRef}
+        {...viewState}
+        onMove={(evt) => setViewState(evt.viewState)}
+        mapboxAccessToken={MAPBOX_TOKEN}
+        mapStyle="mapbox://styles/mapbox/dark-v11"
+        style={{ width: '100%', height: '100%' }}
+      >
+        {userLocation && (
+          <Marker 
+            longitude={userLocation.longitude} 
+            latitude={userLocation.latitude} 
+            color="#4A90E2"
+          />
+        )}
+        
+        {route && route.features && route.features[0] && (
+          <>
+            <Source id="route-source" type="geojson" data={route}>
+              <Layer {...routeLayerStyle} />
+            </Source>
+            
+            {/* Destination marker */}
+            {(() => {
+              const coords = route.features[0].geometry.coordinates;
+              const lastCoord = coords[coords.length - 1];
+              return (
+                <Marker 
+                  longitude={lastCoord[0]} 
+                  latitude={lastCoord[1]} 
+                  color="#ef4444"
+                />
+              );
+            })()}
+          </>
+        )}
+        
+        <GeolocateControl
+          position="top-right"
+          trackUserLocation={true}
+          showUserHeading={true}
         />
+      </Map>
+      
+      {route && (
+        <div className="route-info">
+          <div className="route-info-header">
+            <span className={`safety-badge safety-${route.safetyLevel?.toLowerCase()}`}>
+              {route.safetyLevel} Safety
+            </span>
+            <span className="route-stats">
+              {Math.round(route.duration / 60)} min • {(route.distance / 1000).toFixed(2)} km
+            </span>
+          </div>
+          <p className="route-explanation">{route.explanation}</p>
+        </div>
       )}
-      <GeolocateControl
-        position="top-right"
-        trackUserLocation={true}
-        showUserHeading={true}
-      />
-    </Map>
+    </div>
   );
 }
 
