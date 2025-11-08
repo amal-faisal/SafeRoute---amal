@@ -1,18 +1,22 @@
-const VITE_MAPBOX_TOKEN = process.env.VITE_MAPBOX_TOKEN;
+const MAPBOX_TOKEN = process.env.MAPBOX_TOKEN; // Changed from VITE_MAPBOX_TOKEN
 
 async function calculateSafeRoute({ origin, destination, safetyLevel, timeOfDay }) {
   // Get standard Mapbox route
-  const mapboxUrl = `https://api.mapbox.com/directions/v5/mapbox/walking/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?geometries=geojson&steps=true&access_token=${VITE_MAPBOX_TOKEN}`;
-  
+  const mapboxUrl = `https://api.mapbox.com/directions/v5/mapbox/walking/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?geometries=geojson&steps=true&access_token=${MAPBOX_TOKEN}`;
+
+  console.log('Calling Mapbox Directions API:', mapboxUrl); // Debug log
+
   const response = await fetch(mapboxUrl);
   const data = await response.json();
-  
+
+  console.log('Mapbox API response:', data); // Debug log
+
   if (!data.routes || data.routes.length === 0) {
     throw new Error('No route found');
   }
 
   const standardRoute = data.routes[0];
-  
+
   // Apply safety scoring to route segments
   const safetyWeight = getSafetyWeight(safetyLevel);
   const scoredRoute = await scoreRouteForSafety(standardRoute, timeOfDay, safetyWeight);
@@ -22,12 +26,12 @@ async function calculateSafeRoute({ origin, destination, safetyLevel, timeOfDay 
     const alternativeUrl = `${mapboxUrl}&alternatives=true`;
     const altResponse = await fetch(alternativeUrl);
     const altData = await altResponse.json();
-    
+
     if (altData.routes && altData.routes.length > 1) {
       const allScoredRoutes = await Promise.all(
         altData.routes.map(route => scoreRouteForSafety(route, timeOfDay, safetyWeight))
       );
-      
+
       // Return route with best safety score
       return allScoredRoutes.sort((a, b) => b.safetyScore - a.safetyScore)[0];
     }
@@ -48,24 +52,24 @@ function getSafetyWeight(level) {
 async function scoreRouteForSafety(route, timeOfDay, safetyWeight) {
   let totalSafetyScore = 100;
   const coordinates = route.geometry.coordinates;
-  
+
   // Score based on route characteristics
   for (let i = 0; i < coordinates.length - 1; i++) {
     const segment = {
       start: coordinates[i],
       end: coordinates[i + 1]
     };
-    
+
     // Check lighting (mock data - replace with real OSM data later)
     const hasLighting = await checkLighting(segment);
     if (!hasLighting && isNightTime(timeOfDay)) {
       totalSafetyScore -= 5;
     }
-    
+
     // Check nearby POIs (mock data - replace with Places API later)
     const nearbyPOIs = await getNearbyPOIs(segment);
     totalSafetyScore += nearbyPOIs * 2;
-    
+
     // Check crime data (mock data - replace with real crime API later)
     const crimeScore = await getCrimeScore(segment);
     totalSafetyScore -= crimeScore;
@@ -127,9 +131,9 @@ function generateExplanation(route, safetyScore, safetyWeight) {
   const durationMinutes = Math.round(route.duration / 60);
   const distanceKm = (route.distance / 1000).toFixed(2);
   const safetyRating = getSafetyLevel(safetyScore);
-  
+
   let explanation = `This route takes ${durationMinutes} minutes (${distanceKm} km) and has a ${safetyRating} safety rating`;
-  
+
   if (safetyWeight >= 0.8) {
     explanation += '. It prioritizes well-lit main roads and areas with active businesses.';
   } else if (safetyWeight >= 0.4) {
@@ -137,7 +141,7 @@ function generateExplanation(route, safetyScore, safetyWeight) {
   } else {
     explanation += '. This is the fastest route available.';
   }
-  
+
   return explanation;
 }
 
