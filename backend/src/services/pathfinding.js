@@ -1,5 +1,32 @@
 const MAPBOX_TOKEN = process.env.VITE_MAPBOX_TOKEN;
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
+const X_BEARER_TOKEN = process.env.X_BEARER_TOKEN;
+
+const INCIDENT_KEYWORDS = [
+  { word: 'shooting', weight: 6 },
+  { word: 'shots fired', weight: 6 },
+  { word: 'shot', weight: 4 },
+  { word: 'gunfire', weight: 5 },
+  { word: 'gun', weight: 3 },
+  { word: '#shooting', weight: 6 },
+  { word: 'stabbing', weight: 5 },
+  { word: 'stabbed', weight: 5 },
+  { word: '#stabbing', weight: 5 },
+  { word: 'assault', weight: 4 },
+  { word: 'fight', weight: 2 },
+  { word: 'brawl', weight: 2 },
+  { word: 'robbery', weight: 4 },
+  { word: 'robbed', weight: 4 },
+  { word: 'mugging', weight: 4 },
+  { word: 'carjacking', weight: 4 },
+  { word: 'kidnapping', weight: 5 },
+  { word: 'police', weight: 2 },
+  { word: 'sirens', weight: 2 },
+  { word: 'crime', weight: 1 }
+];
+
+const SOCIAL_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+const socialSignalCache = new Map();
 
 async function generateAISummary(route, timeOfDay, safetyLevel) {
   try {
@@ -15,6 +42,8 @@ async function generateAISummary(route, timeOfDay, safetyLevel) {
     const distanceKm = (route.distance / 1000).toFixed(2);
     const isNight = isNightTime(timeOfDay);
 
+  const incidentSummary = route.socialSignals?.incidentSummary || 'No recent safety-related posts detected on X across the expanded search tiers.';
+
     const prompt = `You are a friendly safety advisor for a walking route app. Based on these route details, give a brief, friendly 2-3 sentence safety summary:
 
 Route: ${durationMinutes} min walk, ${distanceKm} km
@@ -22,6 +51,7 @@ Safety Score: ${route.safetyScore}/100
 Safety Level: ${route.safetyLevel}
 Time of Day: ${isNight ? 'Night (after 8pm or before 6am)' : 'Daytime'}
 User Preference: ${safetyLevel}
+Recent Social Reports: ${incidentSummary}
 
 Focus on: Provide an overall safety assessment for this route. Highlight one key safety concern or hazard to be aware of. Include one quick tip for staying safe (if relevant).
 Keep it conversational, reassuring, and friendly. Avoid bullet points or lists. Do not start your sentences with the word "Okay"`;
@@ -49,15 +79,21 @@ Keep it conversational, reassuring, and friendly. Avoid bullet points or lists. 
     if (data.candidates && data.candidates[0]?.content?.parts?.[0]?.text) {
       const aiText = data.candidates[0].content.parts[0].text.trim();
       console.log('✨ AI Generated text:', aiText);
-      return aiText;
+      return appendSocialSignalsToExplanation(aiText, route.socialSignals);
     }
 
     // Fallback if API fails
-    return generateExplanation(route, route.safetyScore, getSafetyWeight(safetyLevel));
+    return appendSocialSignalsToExplanation(
+      generateExplanation(route, route.safetyScore, getSafetyWeight(safetyLevel)),
+      route.socialSignals
+    );
 
   } catch (error) {
     // Fallback to original explanation
-    return generateExplanation(route, route.safetyScore, getSafetyWeight(safetyLevel));
+    return appendSocialSignalsToExplanation(
+      generateExplanation(route, route.safetyScore, getSafetyWeight(safetyLevel)),
+      route.socialSignals
+    );
   }
 }
 
@@ -73,7 +109,7 @@ async function calculateSafeRoute({ origin, destination, safetyLevel, timeOfDay 
   }
 
   // Always request alternative routes from Mapbox
-  const mapboxUrl = `https://api.mapbox.com/directions/v5/mapbox/walking/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?geometries=geojson&overview=full&alternatives=true&access_token=${MAPBOX_TOKEN}`;
+  const mapboxUrl = `https://api.mapbox.com/directions/v5/mapbox/walking/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?geometries=geojson&overview=full&alternatives=true&steps=true&access_token=${MAPBOX_TOKEN}`;
 
   console.log('Requesting alternative routes from Mapbox');
 
@@ -202,6 +238,21 @@ async function scoreRouteForSafety(route, timeOfDay, safetyWeight, routeIndex = 
     totalSafetyScore -= crimeScore;
   }
 
+  let socialSignals;
+  try {
+    socialSignals = await fetchSocialSignals(route);
+    const socialPenalty = socialSignals.scorePenalty || 0;
+    totalSafetyScore -= socialPenalty;
+  } catch (error) {
+    console.warn('Social signal enrichment failed:', error.message);
+    socialSignals = {
+      incidents: [],
+      totalWeight: 0,
+      scorePenalty: 0,
+      incidentSummary: 'Social signal enrichment is unavailable at the moment.'
+    };
+  }
+
   // Apply safety weight
   const adjustedScore = Math.max(0, Math.min(100, totalSafetyScore));
 
@@ -216,7 +267,8 @@ async function scoreRouteForSafety(route, timeOfDay, safetyWeight, routeIndex = 
         safetyScore: adjustedScore,
         safetyLevel: getSafetyLevel(adjustedScore),
         // explanation: generateExplanation(route, adjustedScore, safetyWeight),
-        routeIndex: routeIndex
+        routeIndex: routeIndex,
+        socialSignals
       }
     }],
     safetyScore: adjustedScore,
@@ -224,7 +276,8 @@ async function scoreRouteForSafety(route, timeOfDay, safetyWeight, routeIndex = 
     distance: route.distance,
     safetyLevel: getSafetyLevel(adjustedScore),
     // explanation: generateExplanation(route, adjustedScore, safetyWeight),
-    routeIndex: routeIndex
+    routeIndex: routeIndex,
+    socialSignals
   };
 }
 
@@ -274,6 +327,612 @@ function generateExplanation(route, safetyScore, safetyWeight) {
   return explanation;
 }
 
+function appendSocialSignalsToExplanation(explanation, socialSignals) {
+  if (!socialSignals) {
+    return explanation;
+  }
+
+  const incidents = Array.isArray(socialSignals.incidents) ? socialSignals.incidents : [];
+  const summary = socialSignals.incidentSummary;
+
+  if (incidents.length === 0) {
+    const noIncidentMessage = summary || 'No recent safety-related posts detected on X across the expanded search tiers.';
+    if (explanation.includes(noIncidentMessage)) {
+      return explanation;
+    }
+    return `${explanation} ${noIncidentMessage}`.trim();
+  }
+
+  if (!summary) {
+    return explanation;
+  }
+
+  if (explanation.includes(summary)) {
+    return explanation;
+  }
+
+  return `${explanation} ${summary}`.trim();
+}
+
+async function fetchSocialSignals(route) {
+  const coordinates = route?.geometry?.coordinates;
+  if (!Array.isArray(coordinates) || coordinates.length < 2) {
+    return {
+      incidents: [],
+      totalWeight: 0,
+      scorePenalty: 0,
+      incidentSummary: 'Route geometry unavailable for social signal lookup.'
+    };
+  }
+
+  if (!X_BEARER_TOKEN) {
+    return {
+      incidents: [],
+      totalWeight: 0,
+      scorePenalty: 0,
+      incidentSummary: 'X social signal lookup skipped (missing API token).'
+    };
+  }
+
+  const streetNames = extractStreetNames(route);
+  const incidentPart = buildIncidentQuery();
+  const streetPart = buildStreetQuery(streetNames);
+
+  const context = computeRouteGeoContext(coordinates);
+  if (!context) {
+    return {
+      incidents: [],
+      totalWeight: 0,
+      scorePenalty: 0,
+      incidentSummary: 'Unable to determine search area for social signals.'
+    };
+  }
+
+  const streetKey = streetNames.slice(0, 12).join('|') || 'none';
+  const cacheKey = `${context.cacheKey}|${streetKey}`;
+  const cached = socialSignalCache.get(cacheKey);
+  if (cached && Date.now() - cached.timestamp < SOCIAL_CACHE_TTL) {
+    return cached.data;
+  }
+
+  const commonFilters = '-is:retweet lang:en';
+  const fallbackFilters = 'has:geo place_country:US';
+  const queryModes = new Set();
+  let usedFallback = false;
+  let aggregatedData = null;
+  let placeText = null;
+
+  const mergeIntoAggregate = (payload) => {
+    if (!payload) {
+      return;
+    }
+    aggregatedData = aggregatedData ? mergeTweetResults(aggregatedData, payload) : payload;
+  };
+
+  const normaliseSpaces = (value) => value.replace(/\s+/g, ' ').trim();
+
+  const runGeoQuery = async (baseQuery) => {
+    if (!baseQuery) {
+      return null;
+    }
+
+    if (context.geoQuery) {
+      const geoQuery = normaliseSpaces(`${baseQuery} ${context.geoQuery} ${commonFilters}`);
+      try {
+        const response = await executeTweetSearch(geoQuery);
+        queryModes.add('point-radius');
+        mergeIntoAggregate(response);
+        return response;
+      } catch (error) {
+        if (!shouldFallbackToBoundingBox(error)) {
+          throw error;
+        }
+
+        const fallbackQuery = normaliseSpaces(`${baseQuery} ${fallbackFilters} ${commonFilters}`);
+        const fallbackResponse = await executeTweetSearch(fallbackQuery);
+        queryModes.add('bounding-box');
+        usedFallback = true;
+        mergeIntoAggregate(fallbackResponse);
+        return fallbackResponse;
+      }
+    }
+
+    const fallbackQuery = normaliseSpaces(`${baseQuery} ${fallbackFilters} ${commonFilters}`);
+    const fallbackResponse = await executeTweetSearch(fallbackQuery);
+    queryModes.add('bounding-box');
+    usedFallback = true;
+    mergeIntoAggregate(fallbackResponse);
+    return fallbackResponse;
+  };
+
+  await runGeoQuery(incidentPart);
+
+  if ((aggregatedData?.data?.length || 0) < 10 && streetPart) {
+    await runGeoQuery(`${incidentPart} (${streetPart})`);
+  }
+
+  if ((aggregatedData?.data?.length || 0) < 10) {
+    placeText = await reverseGeocodeToPlaceText(context.center);
+    if (placeText) {
+      const cityQuery = normaliseSpaces(`${incidentPart} (${placeText}) ${commonFilters}`);
+      try {
+        const cityResponse = await executeTweetSearch(cityQuery);
+        queryModes.add('text-fallback');
+        mergeIntoAggregate(cityResponse);
+      } catch (error) {
+        console.warn('City-level social signal lookup failed:', error.message);
+      }
+    }
+  }
+
+  const data = aggregatedData || { data: [], includes: {} };
+  const placesById = buildPlaceLookup(data.includes);
+  const shouldFilterByBounds = (usedFallback || queryModes.has('bounding-box')) && context.bounds;
+  const incidents = [];
+
+  if (Array.isArray(data.data)) {
+    for (const tweet of data.data) {
+      if (!tweet?.text) {
+        continue;
+      }
+
+      const keywordMatches = matchIncidentKeywords(tweet.text);
+      if (keywordMatches.length === 0) {
+        continue;
+      }
+
+      const place = tweet.geo?.place_id ? placesById.get(tweet.geo.place_id) : null;
+      if (shouldFilterByBounds && !isTweetWithinBounds(tweet, place, context.bounds)) {
+        continue;
+      }
+
+      const createdAt = tweet.created_at ? new Date(tweet.created_at) : null;
+      const hoursAgo = createdAt ? Math.abs(Date.now() - createdAt.getTime()) / (1000 * 60 * 60) : null;
+      const freshnessMultiplier = hoursAgo === null ? 0.8 : Math.max(0.2, 1 - (hoursAgo / 24));
+      const baseWeight = keywordMatches.reduce((acc, item) => acc + item.weight, 0);
+      const severity = baseWeight * freshnessMultiplier;
+
+      let placeName = null;
+      if (place?.full_name) {
+        placeName = place.full_name;
+      } else if (place?.name) {
+        placeName = place.name;
+      }
+
+      incidents.push({
+        id: tweet.id,
+        text: tweet.text,
+        createdAt: tweet.created_at || null,
+        keywords: keywordMatches.map(item => item.word),
+        severity,
+        placeName,
+        hoursAgo,
+        url: buildTweetUrl(tweet.id)
+      });
+    }
+  }
+
+  if (incidents.length === 0) {
+    const result = {
+      incidents: [],
+      totalWeight: 0,
+      scorePenalty: 0,
+      incidentSummary: 'No recent safety-related posts detected on X within the expanded search tiers.'
+    };
+
+    socialSignalCache.set(cacheKey, { timestamp: Date.now(), data: result });
+    return result;
+  }
+
+  incidents.sort((a, b) => b.severity - a.severity);
+
+  const totalWeight = incidents.reduce((acc, incident) => acc + incident.severity, 0);
+  const scorePenalty = Math.min(Math.round(totalWeight), 25);
+
+  const summarySnippets = incidents.slice(0, 2).map(incident => {
+    const when = incident.createdAt ? formatRelativeTime(incident.createdAt) : 'recently';
+    const locationLabel = incident.placeName ? `${incident.placeName}: ` : '';
+    return `${locationLabel}${incident.keywords.join(', ')} reported ${when}`;
+  });
+
+  const incidentSummary = summarySnippets.length > 0
+    ? `Recent social reports: ${summarySnippets.join('; ')}.`
+    : 'Recent social reports mention potential incidents nearby.';
+
+  const queryModesList = Array.from(queryModes);
+  const primaryMode = queryModesList.length === 1 ? queryModesList[0] : (queryModesList.length === 0 ? 'none' : 'mixed');
+
+  const result = {
+    incidents,
+    totalWeight,
+    scorePenalty,
+    incidentSummary,
+    searchArea: {
+      center: context.center,
+      radiusMiles: context.radiusMiles
+    },
+    streetNames,
+    queryMode: primaryMode,
+    queryModes: queryModesList,
+    placeContext: placeText
+  };
+
+  socialSignalCache.set(cacheKey, { timestamp: Date.now(), data: result });
+  return result;
+}
+
+function mergeTweetResults(primary, secondary) {
+  if (!primary) {
+    return secondary;
+  }
+
+  if (!secondary) {
+    return primary;
+  }
+
+  const merged = {
+    data: [],
+    includes: mergeIncludes(primary.includes, secondary.includes),
+    meta: { ...(primary.meta || {}) }
+  };
+
+  const seen = new Set();
+  for (const source of [primary.data, secondary.data]) {
+    for (const tweet of source || []) {
+      if (!tweet?.id) {
+        continue;
+      }
+      if (seen.has(tweet.id)) {
+        continue;
+      }
+      seen.add(tweet.id);
+      merged.data.push(tweet);
+    }
+  }
+
+  const primaryCount = primary.meta?.result_count || merged.data.length;
+  const secondaryCount = secondary.meta?.result_count || 0;
+  merged.meta.result_count = primaryCount + secondaryCount;
+
+  return { ...primary, ...merged };
+}
+
+function mergeIncludes(base = {}, extra = {}) {
+  const result = { ...base };
+
+  for (const key of Object.keys(extra || {})) {
+    const existing = Array.isArray(result[key]) ? [...result[key]] : [];
+    const seen = new Set(existing.map(item => (item && typeof item === 'object' && item.id ? item.id : JSON.stringify(item))));
+
+    for (const item of extra[key] || []) {
+      const identifier = item && typeof item === 'object' && item.id ? item.id : JSON.stringify(item);
+      if (seen.has(identifier)) {
+        continue;
+      }
+      seen.add(identifier);
+      existing.push(item);
+    }
+
+    result[key] = existing;
+  }
+
+  return result;
+}
+
+function buildTweetUrl(tweetId) {
+  if (!tweetId) {
+    return null;
+  }
+
+  return `https://x.com/i/web/status/${tweetId}`;
+}
+
+function buildPlaceLookup(includes = {}) {
+  const map = new Map();
+  if (!includes || typeof includes !== 'object') {
+    return map;
+  }
+
+  const places = includes.places;
+  if (Array.isArray(places)) {
+    for (const place of places) {
+      if (place?.id) {
+        map.set(place.id, place);
+      }
+    }
+  }
+
+  return map;
+}
+
+async function reverseGeocodeToPlaceText(center) {
+  if (!center || typeof center.lat !== 'number' || typeof center.lng !== 'number') {
+    return null;
+  }
+
+  if (!MAPBOX_TOKEN) {
+    return null;
+  }
+
+  try {
+    const url = new URL(`https://api.mapbox.com/geocoding/v5/mapbox.places/${center.lng},${center.lat}.json`);
+    url.searchParams.set('types', 'neighborhood,locality,place,region');
+    url.searchParams.set('limit', '3');
+    url.searchParams.set('language', 'en');
+    url.searchParams.set('access_token', MAPBOX_TOKEN);
+
+    const response = await fetch(url);
+    if (!response.ok) {
+      return null;
+    }
+
+    const data = await response.json();
+    const names = (data?.features || [])
+      .map(feature => feature?.text)
+      .filter(Boolean);
+
+    if (!names.length) {
+      return null;
+    }
+
+    const unique = Array.from(new Set(names.map(name => name.replace(/"/g, ''))));
+    const tokens = unique.slice(0, 3).map(name => `"${name}"`);
+    return tokens.join(' OR ');
+  } catch (error) {
+    console.warn('Reverse geocode lookup failed:', error.message);
+    return null;
+  }
+}
+
+async function executeTweetSearch(queryString) {
+  const url = new URL('https://api.twitter.com/2/tweets/search/recent');
+  const trimmedQuery = queryString.trim();
+  url.searchParams.set('query', trimmedQuery);
+  url.searchParams.set('max_results', '100');
+  url.searchParams.set('tweet.fields', 'created_at,geo,text');
+  url.searchParams.set('expansions', 'geo.place_id');
+  url.searchParams.set('place.fields', 'full_name,geo,name,place_type');
+
+  const headers = {
+    Authorization: `Bearer ${X_BEARER_TOKEN}`
+  };
+
+  const firstResponse = await fetch(url, { headers });
+  if (!firstResponse.ok) {
+    throw await buildXError(firstResponse, trimmedQuery);
+  }
+
+  const firstPage = await firstResponse.json();
+  const nextToken = firstPage.meta?.next_token;
+  if (!nextToken) {
+    return firstPage;
+  }
+
+  url.searchParams.set('next_token', nextToken);
+  const secondResponse = await fetch(url, { headers });
+  url.searchParams.delete('next_token');
+
+  if (!secondResponse.ok) {
+    const warningBody = await secondResponse.text();
+    console.warn('Pagination request to X failed:', warningBody);
+    return firstPage;
+  }
+
+  const secondPage = await secondResponse.json();
+  return mergeTweetResults(firstPage, secondPage);
+}
+
+async function buildXError(response, queryString) {
+  const body = await response.text();
+  const error = new Error(`X API ${response.status}: ${body}`);
+  error.status = response.status;
+  error.body = body;
+  error.query = queryString;
+  return error;
+}
+
+function shouldFallbackToBoundingBox(error) {
+  if (!error || typeof error !== 'object') {
+    return false;
+  }
+
+  if (error.status && ![400, 403].includes(error.status)) {
+    return false;
+  }
+
+  const text = `${error.body || error.message || ''}`.toLowerCase();
+  return text.includes('point_radius') || text.includes('client-not-enrolled');
+}
+
+function extractStreetNames(route) {
+  const names = new Set();
+
+  if (Array.isArray(route?.legs)) {
+    for (const leg of route.legs) {
+      for (const step of leg?.steps || []) {
+        const candidate = (step?.name || '').trim();
+        if (candidate && candidate !== 'Unnamed Road') {
+          names.add(candidate);
+        }
+      }
+    }
+  }
+
+  return Array.from(names).slice(0, 20);
+}
+
+function buildStreetQuery(names) {
+  if (!Array.isArray(names) || names.length === 0) {
+    return '';
+  }
+
+  const tokens = names
+    .map(name => name.replace(/"/g, ''))
+    .filter(name => name.length >= 3)
+    .map(name => `"${name}"`);
+
+  if (tokens.length === 0) {
+    return '';
+  }
+
+  return tokens.slice(0, 12).join(' OR ');
+}
+
+function isTweetWithinBounds(tweet, place, bounds) {
+  if (!bounds) {
+    return true;
+  }
+
+  const paddedBounds = expandBounds(bounds, 0.03);
+  const coordinates = tweet?.geo?.coordinates?.coordinates;
+  if (Array.isArray(coordinates) && coordinates.length >= 2) {
+    const [lng, lat] = coordinates;
+    return lat >= paddedBounds.minLat && lat <= paddedBounds.maxLat && lng >= paddedBounds.minLng && lng <= paddedBounds.maxLng;
+  }
+
+  if (place?.geo?.bbox && place.geo.bbox.length === 4) {
+    return placeIntersectsBounds(place.geo.bbox, paddedBounds);
+  }
+
+  // When we lack precise geo, err on the side of inclusion.
+  return true;
+}
+
+function placeIntersectsBounds(placeBbox, bounds) {
+  const [west, south, east, north] = placeBbox;
+  const noOverlap = east < bounds.minLng || west > bounds.maxLng || north < bounds.minLat || south > bounds.maxLat;
+  return !noOverlap;
+}
+
+function expandBounds(bounds, paddingDeg = 0) {
+  if (!bounds || typeof bounds !== 'object') {
+    return bounds;
+  }
+
+  return {
+    minLat: bounds.minLat - paddingDeg,
+    maxLat: bounds.maxLat + paddingDeg,
+    minLng: bounds.minLng - paddingDeg,
+    maxLng: bounds.maxLng + paddingDeg
+  };
+}
+
+function buildIncidentQuery() {
+  const keywords = INCIDENT_KEYWORDS.map(({ word }) => `"${word}"`);
+  return `(${keywords.slice(0, 20).join(' OR ')})`;
+}
+
+function matchIncidentKeywords(text) {
+  if (!text) {
+    return [];
+  }
+
+  const lowerText = text.toLowerCase();
+  const normalized = lowerText.replace(/[^\w#\s]+/g, ' ');
+  const matches = [];
+
+  for (const entry of INCIDENT_KEYWORDS) {
+    const keyword = entry.word.toLowerCase();
+    if (lowerText.includes(keyword) || normalized.includes(keyword)) {
+      matches.push(entry);
+    }
+  }
+
+  return matches;
+}
+
+function computeRouteGeoContext(coordinates) {
+  if (!Array.isArray(coordinates) || coordinates.length === 0) {
+    return null;
+  }
+
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let minLng = Infinity;
+  let maxLng = -Infinity;
+  let totalDistance = 0;
+
+  for (let i = 0; i < coordinates.length; i++) {
+    const [lng, lat] = coordinates[i];
+    minLat = Math.min(minLat, lat);
+    maxLat = Math.max(maxLat, lat);
+    minLng = Math.min(minLng, lng);
+    maxLng = Math.max(maxLng, lng);
+
+    if (i < coordinates.length - 1) {
+      const next = coordinates[i + 1];
+      totalDistance += calculateDistance({ lat, lng }, { lat: next[1], lng: next[0] });
+    }
+  }
+
+  if (!Number.isFinite(minLat) || !Number.isFinite(minLng)) {
+    return null;
+  }
+
+  const center = {
+    lat: (minLat + maxLat) / 2,
+    lng: (minLng + maxLng) / 2
+  };
+
+  let radiusMeters = 0;
+  for (const [lng, lat] of coordinates) {
+    const distance = calculateDistance(center, { lat, lng });
+    radiusMeters = Math.max(radiusMeters, distance);
+  }
+
+  if (radiusMeters === 0 && totalDistance > 0) {
+    radiusMeters = totalDistance / 4;
+  }
+
+  const radiusMiles = Math.min(Math.max(radiusMeters * 0.000621371, 5), 35);
+  const geoQuery = `point_radius:[${center.lng.toFixed(4)} ${center.lat.toFixed(4)} ${radiusMiles.toFixed(1)}mi]`;
+  const cacheKey = `${center.lat.toFixed(3)}|${center.lng.toFixed(3)}|${radiusMiles.toFixed(1)}`;
+
+  return {
+    center,
+    radiusMiles,
+    geoQuery,
+    cacheKey,
+    routeLengthMeters: totalDistance,
+    bounds: {
+      minLat,
+      maxLat,
+      minLng,
+      maxLng
+    }
+  };
+}
+
+function formatRelativeTime(isoString) {
+  const date = new Date(isoString);
+  const diffMs = Date.now() - date.getTime();
+
+  if (Number.isNaN(diffMs)) {
+    return 'recently';
+  }
+
+  const diffMinutes = Math.floor(diffMs / (1000 * 60));
+  if (diffMinutes < 1) {
+    return 'just now';
+  }
+  if (diffMinutes < 60) {
+    return `${diffMinutes} min ago`;
+  }
+
+  const diffHours = Math.floor(diffMinutes / 60);
+  if (diffHours < 24) {
+    return `${diffHours} hr${diffHours === 1 ? '' : 's'} ago`;
+  }
+
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays < 7) {
+    return `${diffDays} day${diffDays === 1 ? '' : 's'} ago`;
+  }
+
+  const diffWeeks = Math.floor(diffDays / 7);
+  return `${diffWeeks} week${diffWeeks === 1 ? '' : 's'} ago`;
+}
+
 module.exports = { calculateSafeRoute };
 
 async function generateSyntheticAlternative({ origin, destination, baseRoute, timeOfDay, safetyWeight, nextIndex }) {
@@ -295,7 +954,7 @@ async function generateSyntheticAlternative({ origin, destination, baseRoute, ti
       if (!detourPoint) continue;
 
       try {
-        const altUrl = `https://api.mapbox.com/directions/v5/mapbox/walking/${origin.lng},${origin.lat};${detourPoint[0]},${detourPoint[1]};${destination.lng},${destination.lat}?geometries=geojson&overview=full&access_token=${MAPBOX_TOKEN}`;
+        const altUrl = `https://api.mapbox.com/directions/v5/mapbox/walking/${origin.lng},${origin.lat};${detourPoint[0]},${detourPoint[1]};${destination.lng},${destination.lat}?geometries=geojson&overview=full&steps=true&access_token=${MAPBOX_TOKEN}`;
         const altResponse = await fetch(altUrl);
         const altData = await altResponse.json();
 
