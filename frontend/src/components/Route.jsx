@@ -241,66 +241,66 @@ const Route = ({
     };
 
     return (
-        <div className="w-100 px-4 py-5 flex flex-col gap-5 bg-white rounded-xl">
-            <div>
-                <label className="block text-sm font-medium mb-2 text-gray-700">
-                    Your location
-                </label>
-                <input
-                    placeholder="Current location"
-                    className="w-full px-3 py-2 border border-gray-400 rounded-lg text-gray-900 bg-gray-50"
-                    value={origin ? 'Using current location' : ''}
-                    onChange={() => { }}
-                    readOnly
-                />
-            </div>
+    <div className="route-card px-4 py-5 flex flex-col gap-5 bg-white rounded-xl" >
+      <div>
+        <label className="block text-sm font-medium mb-2 text-gray-700">
+          Your location
+        </label>
+        <input
+          placeholder="Current location"
+          className="w-full px-3 py-2 border border-gray-400 rounded-lg text-gray-900 bg-gray-50"
+          value={origin ? 'Using current location' : ''}
+          onChange={() => {}}
+          readOnly
+        />
+      </div>
 
-            <div className="relative" ref={suggestionsRef}>
-                <label className="block text-sm font-medium mb-2 text-gray-700">
-                    Destination
-                </label>
-                <input
-                    placeholder="Enter Destination"
-                    className="w-full px-3 py-2 border border-gray-400 rounded-lg text-gray-900"
-                    value={destination}
-                    onChange={handleDestinationChange}
-                    onFocus={() => {
-                        if (suggestions.length > 0) {
-                            setShowSuggestions(true);
-                        }
-                    }}
-                />
+      <div className="relative" ref={suggestionsRef}>
+        <label className="block text-sm font-medium mb-2 text-gray-700">
+          Destination
+        </label>
+        <input
+          placeholder="Enter Destination"
+          className="w-full px-3 py-2 border border-gray-400 rounded-lg text-gray-900"
+          value={destination}
+          onChange={handleDestinationChange}
+          onFocus={() => {
+            if (suggestions.length > 0) {
+              setShowSuggestions(true);
+            }
+          }}
+        />
 
-                {showSuggestions && suggestions.length > 0 && (
-                    <div className="absolute z-10 w-full mt-1 bg-white border border-gray-300 rounded-lg shadow-lg max-h-60 overflow-y-auto">
-                        {suggestions.map((suggestion) => (
-                            <div
-                                key={suggestion.mapbox_id}
-                                className="px-4 py-3 hover:bg-gray-100 cursor-pointer border-b border-gray-100 last:border-b-0"
-                                onClick={() => handleSuggestionClick(suggestion)}
-                            >
-                                <div className="font-medium text-gray-900">
-                                    {suggestion.name}
-                                </div>
-                                {suggestion.place_formatted && (
-                                    <div className="text-sm text-gray-600 mt-1">
-                                        {suggestion.place_formatted}
-                                    </div>
-                                )}
-                            </div>
-                        ))}
-                    </div>
+        {showSuggestions && suggestions.length > 0 && (
+          <div className="absolute z-10 w-full mt-1 bg-white border border-gray-300 rounded-lg shadow-lg max-h-60 overflow-y-auto">
+            {suggestions.map((suggestion) => (
+              <div
+                key={suggestion.mapbox_id}
+                className="px-4 py-3 hover:bg-gray-100 cursor-pointer border-b border-gray-100 last:border-b-0"
+                onClick={() => handleSuggestionClick(suggestion)}
+              >
+                <div className="font-medium text-gray-900">
+                  {suggestion.name}
+                </div>
+                {suggestion.place_formatted && (
+                  <div className="text-sm text-gray-600 mt-1">
+                    {suggestion.place_formatted}
+                  </div>
                 )}
-            </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
-            <button
-                className="w-full px-3 py-2 text-white font-medium rounded-lg bg-black hover:opacity-90"
-                onClick={handleSubmit}
-            >
-                Find safe route
-            </button>
-        </div>
-    );
+      <button
+        className="w-full px-3 py-2 text-white font-medium rounded-lg bg-black hover:opacity-90"
+        onClick={handleSubmit}
+      >
+        Find safe route
+      </button>
+    </div>
+  );
 };
 
 export default Route;

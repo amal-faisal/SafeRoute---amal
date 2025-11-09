@@ -3,58 +3,145 @@ import MapComponent from './components/MapComponent';
 import Header from './components/Header';
 import Route from './components/Route';
 import SafetyInsights from './components/SafetyInsights';
-import RouteSummary from './components/RouteSummary';
 import ErrorMessage from './components/ErrorMessage';
+import RouteAlternatives from './components/RouteAlternatives';
+import MobileBottomSheet from './components/MobileBottomSheet';
 import './App.css';
-import SafetyLevel from './components/SafetyLevel';
 
 function App() {
-  const [route, setRoute] = useState(null);
+  const [primaryRoute, setPrimaryRoute] = useState(null);
+  const [alternativeRoutes, setAlternativeRoutes] = useState([]);
+  const [selectedRouteIndex, setSelectedRouteIndex] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [selectedLevel, setSelectedLevel] = useState("Balanced");
+  const [sheetOpen, setSheetOpen] = useState(true); // mobile sheet
 
   const handleRouteCalculated = (routeData) => {
-    setRoute(routeData);
+    // Handle the new multi-route response structure
+    if (routeData?.primaryRoute) {
+      setPrimaryRoute(routeData.primaryRoute);
+      setAlternativeRoutes(routeData.alternativeRoutes || []);
+      setSelectedRouteIndex(0);
+    } else {
+      // Fallback for old single-route format
+      setPrimaryRoute(routeData);
+      setAlternativeRoutes([]);
+      setSelectedRouteIndex(0);
+    }
     setError(null);
   };
 
+  const handleRouteSelect = (index) => {
+    setSelectedRouteIndex(index);
+  };
+
+  // Build list of all routes and get the currently selected one
+  const allRoutes = [primaryRoute, ...alternativeRoutes].filter(Boolean);
+  const currentRoute = allRoutes[selectedRouteIndex] || primaryRoute;
+
   return (
     <>
+      {/* global error bar from main */}
       <ErrorMessage error={error} onDismiss={() => setError(null)} />
-      
+
+      {/* MAP BEHIND EVERYTHING */}
       <div className="fixed inset-0 z-0">
-        <MapComponent route={route} />
+        <MapComponent route={currentRoute} />
       </div>
 
-      <Header className="fixed top-0 left-0 right-0 z-40 justify-between" />
+      {/* DESKTOP / LARGE SCREENS */}
+      <Header className="hidden lg:flex fixed top-0 left-0 right-0 z-40" />
 
-      <div className="fixed top-20 left-10 z-50">
-        <div className="flex flex-col gap-10">
+      <div className="hidden lg:block pt-20 pb-6 px-4 lg:px-0">
+        {/* LEFT STACK */}
+        <div
+          className="
+            relative z-50
+            flex flex-col gap-6
+            lg:gap-10
+            lg:fixed
+            lg:top-20
+            lg:left-10
+            lg:w-auto
+          "
+        >
+          <div className="flex flex-col gap-6">
+            {/* Route card – set the width here */}
+            <Route
+              onRouteCalculated={handleRouteCalculated}
+              setLoading={setLoading}
+              setError={setError}
+            />
+
+            {/* Alternatives – force it to same width */}
+            {allRoutes.length > 1 && (
+              <RouteAlternatives
+                primaryRoute={primaryRoute}
+                alternativeRoutes={alternativeRoutes}
+                selectedRouteIndex={selectedRouteIndex}
+                onRouteSelect={handleRouteSelect}
+              />
+            )}
+
+            {loading && (
+              <div className="w-full max-w-lg">
+                <div className="bg-slate-900/80 text-white px-3 py-2 rounded">
+                  Calculating safe route...
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+
+        {/* RIGHT PANEL */}
+        <div
+          className="
+            relative z-50
+            lg:fixed
+            lg:top-20
+            lg:right-10
+          "
+        >
+          <div className="w-full max-w-xs lg:max-w-sm">
+            <SafetyInsights route={currentRoute} />
+          </div>
+        </div>
+      </div>
+
+      {/* MOBILE / TABLET VIEW */}
+      <MobileBottomSheet
+        isOpen={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        onOpen={() => setSheetOpen(true)}
+      >
+        <div className="space-y-4 mb-4">
           <Route
-            selectedLevel={selectedLevel}
             onRouteCalculated={handleRouteCalculated}
             setLoading={setLoading}
             setError={setError}
           />
-          {loading && (
-            <div className="mt-2 bg-slate-900/80 text-white px-3 py-2 rounded">
-              Calculating safe route...
-            </div>
+
+          {allRoutes.length > 1 && (
+            <RouteAlternatives
+              primaryRoute={primaryRoute}
+              alternativeRoutes={alternativeRoutes}
+              selectedRouteIndex={selectedRouteIndex}
+              onRouteSelect={handleRouteSelect}
+            />
           )}
-          
-          <SafetyLevel
-            selectedLevel={selectedLevel}
-            onLevelChange={setSelectedLevel}
-          />
 
-          <RouteSummary />
+          <div className="flex justify-center">
+            <SafetyInsights route={currentRoute} />
+          </div>
         </div>
-      </div>
 
-      <div className="fixed top-20 right-10 z-50">
-        <SafetyInsights />
-      </div>
+        {loading && (
+          <div className="bg-slate-900/80 text-white px-3 py-2 rounded mt-2">
+            Calculating safe route...
+          </div>
+        )}
+      </MobileBottomSheet>
     </>
   );
 }
