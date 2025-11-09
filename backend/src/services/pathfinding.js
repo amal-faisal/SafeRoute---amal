@@ -3,6 +3,14 @@ const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 
 async function generateAISummary(route, timeOfDay, safetyLevel) {
   try {
+    console.log('🤖 Generating AI summary...');
+    console.log('Route data:', {
+      duration: route.duration,
+      distance: route.distance,
+      safetyScore: route.safetyScore,
+      safetyLevel: route.safetyLevel
+    });
+
     const durationMinutes = Math.round(route.duration / 60);
     const distanceKm = (route.distance / 1000).toFixed(2);
     const isNight = isNightTime(timeOfDay);
@@ -15,11 +23,12 @@ Safety Level: ${route.safetyLevel}
 Time of Day: ${isNight ? 'Night (after 8pm or before 6am)' : 'Daytime'}
 User Preference: ${safetyLevel}
 
-Focus on: Is this route generally safe? One key thing to be aware of. One quick tip if relevant.
-Keep it conversational and reassuring. Don't use bullet points or lists.`;
+Focus on: Provide an overall safety assessment for this route. Highlight one key safety concern or hazard to be aware of. Include one quick tip for staying safe (if relevant).
+Keep it conversational, reassuring, and friendly. Avoid bullet points or lists. Do not start your sentences with the word "Okay"`;
+
 
     const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${GEMINI_API_KEY}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -38,14 +47,15 @@ Keep it conversational and reassuring. Don't use bullet points or lists.`;
     const data = await response.json();
 
     if (data.candidates && data.candidates[0]?.content?.parts?.[0]?.text) {
-      return data.candidates[0].content.parts[0].text.trim();
+      const aiText = data.candidates[0].content.parts[0].text.trim();
+      console.log('✨ AI Generated text:', aiText);
+      return aiText;
     }
 
     // Fallback if API fails
     return generateExplanation(route, route.safetyScore, getSafetyWeight(safetyLevel));
 
   } catch (error) {
-    console.error('Gemini API error:', error);
     // Fallback to original explanation
     return generateExplanation(route, route.safetyScore, getSafetyWeight(safetyLevel));
   }
@@ -123,6 +133,15 @@ async function calculateSafeRoute({ origin, destination, safetyLevel, timeOfDay 
   const realRoutes = sortedRoutes.filter(route => !route.isSynthetic);
   const syntheticRoutes = sortedRoutes.filter(route => route.isSynthetic);
   const orderedRoutes = [...realRoutes, ...syntheticRoutes];
+
+  // Generate AI explanations for ALL routes (not just primary)
+  await Promise.all(
+    orderedRoutes.map(async (route, index) => {
+      const aiExplanation = await generateAISummary(route, timeOfDay, safetyLevel);
+      route.explanation = aiExplanation;
+      route.features[0].properties.explanation = aiExplanation;
+    })
+  );
 
   // Return all routes with the primary route first
   return {
