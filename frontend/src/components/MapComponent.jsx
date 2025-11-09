@@ -114,16 +114,24 @@ function MapComponent({ route }) {
       </Map>
       
       {route && (
-        <div className="route-info">
-          <div className="route-info-header">
-            <span className={`safety-badge safety-${route.safetyLevel?.toLowerCase()}`}>
+        <div className="absolute top-12 left-1/2 -translate-x-1/2 z-50 bg-white/95 backdrop-blur-sm rounded-xl px-4 py-3 shadow-md w-[90%] max-w-md">
+          <div className="flex justify-between items-center mb-1">
+            <span
+              className={`text-xs font-semibold uppercase px-2 py-1 rounded ${
+                route.safetyLevel === 'High'
+                  ? 'bg-green-100 text-green-700'
+                  : route.safetyLevel === 'Medium'
+                  ? 'bg-yellow-100 text-yellow-700'
+                  : 'bg-red-100 text-red-700'
+              }`}
+            >
               {route.safetyLevel} Safety
             </span>
-            <span className="route-stats">
+            <span className="text-sm text-gray-700">
               {Math.round(route.duration / 60)} min • {(route.distance / 1000).toFixed(2)} km
             </span>
           </div>
-          <p className="route-explanation">{route.explanation}</p>
+          <p className="text-xs text-gray-600">{route.explanation}</p>
         </div>
       )}
     </div>
