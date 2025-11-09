@@ -1,5 +1,13 @@
 const MAPBOX_TOKEN = process.env.VITE_MAPBOX_TOKEN;
 const OVERPASS_API_URL = process.env.OVERPASS_API_URL || 'https://overpass-api.de/api/interpreter';
+const FOURSQUARE_API_KEY = process.env.FOURSQUARE_API_KEY;
+
+function segmentMidpoint(segment) {
+  const [lng1, lat1] = segment.start;
+  const [lng2, lat2] = segment.end;
+  return [(lng1 + lng2) / 2, (lat1 + lat2) / 2];
+}
+
 
 async function calculateSafeRoute({ origin, destination, safetyLevel, timeOfDay }) {
   // Calculate straight-line distance to check if it's walkable
@@ -103,12 +111,9 @@ async function scoreRouteForSafety(route, timeOfDay, safetyWeight) {
     if (hasLighting) litSegments++;
     else unlitSegments++;
 
-    if (!hasLighting && isNightTime(timeOfDay)) {
-      totalSafetyScore -= 5;
-    }
-
     // Check nearby POIs (mock data - replace with Places API later)
     const nearbyPOIs = await getNearbyPOIs(segment);
+    console.log('Segment', i, 'nearbyPOIs =', nearbyPOIs);
     totalSafetyScore += nearbyPOIs * 2;
 
     // Check crime data (mock data - replace with real crime API later)
@@ -117,6 +122,20 @@ async function scoreRouteForSafety(route, timeOfDay, safetyWeight) {
   }
 
   // Apply safety weight
+  const totalSegments = litSegments + unlitSegments;
+
+if (totalSegments > 0 && isNightTime(timeOfDay)) {
+  const darknessRatio = unlitSegments / totalSegments; // 0 → 1
+
+  // Non-linear: small penalty when only a bit dark,
+  // big penalty when mostly dark
+  const maxLightingPenalty = 30; // tune this number
+  const lightingPenalty = Math.pow(darknessRatio, 2) * maxLightingPenalty;
+  // e.g. 0.2^2 * 30 = 1.2, 0.8^2 * 30 = 19.2
+
+  totalSafetyScore -= lightingPenalty;
+}
+
   const adjustedScore = Math.max(0, Math.min(100, totalSafetyScore));
 
   return {
@@ -158,7 +177,7 @@ async function checkLighting(segment) {
   const west = Math.min(lng1, lng2);
   const east = Math.max(lng1, lng2);
 
-  const padding = 0.0005;
+  const padding = 0.001;
   const bbox = [
     south - padding,
     west - padding,
@@ -193,12 +212,102 @@ async function checkLighting(segment) {
   console.log('checkLighting -> lit?', lit, 'for bbox', bbox);
 
   return lit;
+  // const [lng1, lat1] = segment.start;
+  // const [lng2, lat2] = segment.end;
+
+  // // Overpass uses (south,west,north,east)
+  // const south = Math.min(lat1, lat2);
+  // const north = Math.max(lat1, lat2);
+  // const west = Math.min(lng1, lng2);
+  // const east = Math.max(lng1, lng2);
+
+  // const padding = 0.0005;
+  // const bbox = [
+  //   south - padding,
+  //   west - padding,
+  //   north + padding,
+  //   east + padding
+  // ];
+
+  // const query = `
+  //   [out:json][timeout:10];
+  //   (
+  //     way["highway"]["lit"](${bbox[0]},${bbox[1]},${bbox[2]},${bbox[3]});
+  //     node["highway"="street_lamp"](${bbox[0]},${bbox[1]},${bbox[2]},${bbox[3]});
+  //   );
+  //   out 1;
+  // `;
+
+  // console.log('checkLighting -> bbox', bbox);
+
+  // const response = await fetch(OVERPASS_API_URL, {
+  //   method: 'POST',
+  //   body: query
+  // });
+
+  // if (!response.ok) {
+  //   console.error('Overpass lighting ERROR, assuming lit:', await response.text());
+  //   return true; // fallback
+  // }
+
+  // const data = await response.json();
+  // const lit = Array.isArray(data.elements) && data.elements.length > 0;
+
+  // console.log('checkLighting -> lit?', lit, 'for bbox', bbox);
+
+  // return lit;
 }
 
 async function getNearbyPOIs(segment) {
-  // TODO: Query Foursquare/Google Places API for open businesses
-  // For now, mock data: 0-5 POIs nearby
   return Math.floor(Math.random() * 5);
+  //  if (!FOURSQUARE_API_KEY) {
+  //   console.warn('FOURSQUARE_API_KEY not set, using mock POIs');
+  //   return Math.floor(Math.random() * 5);
+  // }
+
+  // const [lng, lat] = segmentMidpoint(segment);
+
+  // const url = new URL('https://api.foursquare.com/v3/places/nearby');
+  // url.searchParams.set('ll', `${lat},${lng}`);   // lat,lon
+  // url.searchParams.set('radius', '500');         // bump to 500m to be less strict
+  // // url.searchParams.set('open_now', 'true');   // TEMP: comment this out to see *any* places
+  // url.searchParams.set('limit', '20');
+
+  // try {
+  //   const response = await fetch(url.toString(), {
+  //     headers: {
+  //       Authorization: FOURSQUARE_API_KEY,
+  //       Accept: 'application/json',
+  //     },
+  //   });
+
+  //   const text = await response.text();
+  //   console.log('Foursquare status:', response.status);
+
+  //   if (!response.ok) {
+  //     console.error('Foursquare POI error body:', text.slice(0, 200));
+  //     // fallback: random-ish so scoring still varies
+  //     return Math.floor(Math.random() * 5);
+  //   }
+
+  //   let data;
+  //   try {
+  //     data = JSON.parse(text);
+  //   } catch (e) {
+  //     console.error('Foursquare JSON parse error:', e);
+  //     return Math.floor(Math.random() * 5);
+  //   }
+
+  //   const count = Array.isArray(data.results) ? data.results.length : 0;
+  //   console.log('Foursquare places count near segment:', count);
+
+  //   // 0–5 scale for your scoring
+  //   return Math.min(count, 5);
+  // } catch (err) {
+  //   console.error('Foursquare POI fetch failed:', err);
+  //   // network-level failure → use random fallback so route still feels “alive”
+  //   return Math.floor(Math.random() * 5);
+  // }
 }
 
 async function getCrimeScore(segment) {
