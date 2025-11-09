@@ -1,248 +1,232 @@
 import { useState, useEffect, useRef } from 'react';
 
 const Route = ({
-    selectedLevel,
-    onRouteCalculated,
-    setLoading,
-    setError,
-    error,
+  selectedLevel,
+  onRouteCalculated,
+  onNewRequest,    // 👈 new
+  setLoading,
+  setError,
+  error,
 }) => {
-    const [destination, setDestination] = useState('');
-    const [origin, setOrigin] = useState(null);
-    const [suggestions, setSuggestions] = useState([]);
-    const [showSuggestions, setShowSuggestions] = useState(false);
-    const [sessionToken, setSessionToken] = useState('');
-    const [selectedCoords, setSelectedCoords] = useState(null);
-    const suggestionsRef = useRef(null);
+  const [destination, setDestination] = useState('');
+  const [origin, setOrigin] = useState(null);
+  const [suggestions, setSuggestions] = useState([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [sessionToken, setSessionToken] = useState('');
+  const [selectedCoords, setSelectedCoords] = useState(null);
+  const suggestionsRef = useRef(null);
 
-    // Generate a session token when component mounts
-    useEffect(() => {
-        setSessionToken(generateUUID());
-    }, []);
+  // Generate a session token when component mounts
+  useEffect(() => {
+    setSessionToken(generateUUID());
+  }, []);
 
-    // Generate UUID for session token
-    const generateUUID = () => {
-        return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-            const r = Math.random() * 16 | 0;
-            const v = c === 'x' ? r : (r & 0x3 | 0x8);
-            return v.toString(16);
-        });
+  const generateUUID = () => {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  };
+
+  useEffect(() => {
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          setOrigin({
+            lat: position.coords.latitude,
+            lng: position.coords.longitude,
+          });
+        },
+        (error) => {
+          console.error('Error getting location:', error);
+          if (setError) {
+            setError(mapGeolocationError(error));
+          }
+        }
+      );
+    } else {
+      if (setError) {
+        setError('Geolocation is not supported by your browser.');
+      }
+    }
+  }, [setError]);
+
+  // Close suggestions when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (suggestionsRef.current && !suggestionsRef.current.contains(event.target)) {
+        setShowSuggestions(false);
+      }
     };
 
-    useEffect(() => {
-        if (navigator.geolocation) {
-            navigator.geolocation.getCurrentPosition(
-                (position) => {
-                    setOrigin({
-                        lat: position.coords.latitude,
-                        lng: position.coords.longitude
-                    });
-                },
-                (error) => {
-                    console.error('Error getting location:', error);
-                    if (setError) {
-                        setError(mapGeolocationError(error));
-                    }
-                }
-            );
-        } else {
-            if (setError) {
-                setError('Geolocation is not supported by your browser.');
-            }
-        }
-    }, [setError]);
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
-    // Close suggestions when clicking outside
-    useEffect(() => {
-        const handleClickOutside = (event) => {
-            if (suggestionsRef.current && !suggestionsRef.current.contains(event.target)) {
-                setShowSuggestions(false);
-            }
+  const mapGeolocationError = (error) => {
+    switch (error.code) {
+      case error.PERMISSION_DENIED:
+        return 'Location access denied. Please enable location to find a safe route.';
+      case error.POSITION_UNAVAILABLE:
+        return 'Location information is unavailable.';
+      case error.TIMEOUT:
+        return 'Location request timed out.';
+      default:
+        return 'An unknown error occurred while getting location.';
+    }
+  };
+
+  // Fetch suggestions from Search Box API
+  const fetchSuggestions = async (query) => {
+    if (!query || query.length < 1) {
+      setSuggestions([]);
+      setShowSuggestions(false);
+      return;
+    }
+
+    try {
+      const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;
+      const proximityParam = origin ? `&proximity=${origin.lng},${origin.lat}` : '';
+
+      const suggestUrl = `https://api.mapbox.com/search/searchbox/v1/suggest?q=${encodeURIComponent(
+        query
+      )}&language=en&limit=5&session_token=${sessionToken}${proximityParam}&access_token=${MAPBOX_TOKEN}`;
+
+      const response = await fetch(suggestUrl);
+      const data = await response.json();
+
+      if (data.suggestions && data.suggestions.length > 0) {
+        setSuggestions(data.suggestions);
+        setShowSuggestions(true);
+      } else {
+        setSuggestions([]);
+        setShowSuggestions(false);
+      }
+    } catch (error) {
+      console.error('Error fetching suggestions:', error);
+      setSuggestions([]);
+    }
+  };
+
+  const retrieveSuggestion = async (mapboxId) => {
+    try {
+      const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;
+      const retrieveUrl = `https://api.mapbox.com/search/searchbox/v1/retrieve/${mapboxId}?session_token=${sessionToken}&access_token=${MAPBOX_TOKEN}`;
+
+      const response = await fetch(retrieveUrl);
+      const data = await response.json();
+
+      if (data.features && data.features.length > 0) {
+        const feature = data.features[0];
+        const coords = {
+          lng: feature.geometry.coordinates[0],
+          lat: feature.geometry.coordinates[1],
         };
 
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, []);
+        setDestination(feature.properties.full_address || feature.properties.name);
+        setShowSuggestions(false);
+        setSuggestions([]);
 
-    const mapGeolocationError = (error) => {
-        switch (error.code) {
-            case error.PERMISSION_DENIED:
-                return 'Location access denied. Please enable location to find a safe route.';
-            case error.POSITION_UNAVAILABLE:
-                return 'Location information is unavailable.';
-            case error.TIMEOUT:
-                return 'Location request timed out.';
-            default:
-                return 'An unknown error occurred while getting location.';
-        }
-    };
+        // new session token for next search
+        setSessionToken(generateUUID());
 
-    // Fetch suggestions from Search Box API
-    const fetchSuggestions = async (query) => {
-        if (!query || query.length < 1) {
-            setSuggestions([]);
-            setShowSuggestions(false);
-            return;
-        }
+        return coords;
+      }
+    } catch (error) {
+      console.error('Error retrieving suggestion:', error);
+      if (setError) setError('Failed to retrieve location details');
+    }
+    return null;
+  };
 
-        try {
-            const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;
-            const proximityParam = origin
-                ? `&proximity=${origin.lng},${origin.lat}`
-                : '';
+  const handleDestinationChange = (e) => {
+    const value = e.target.value;
+    setDestination(value);
+    setSelectedCoords(null);
+    fetchSuggestions(value);
+  };
 
-            const suggestUrl = `https://api.mapbox.com/search/searchbox/v1/suggest?q=${encodeURIComponent(
-                query
-            )}&language=en&limit=5&session_token=${sessionToken}${proximityParam}&access_token=${MAPBOX_TOKEN}`;
+  const handleSuggestionClick = async (suggestion) => {
+    const coords = await retrieveSuggestion(suggestion.mapbox_id);
+    if (coords) {
+      setSelectedCoords(coords);
+    }
+  };
 
-            console.log('Fetching suggestions for:', query);
-            const response = await fetch(suggestUrl);
-            const data = await response.json();
+  const handleSubmit = async () => {
+    if (!destination) {
+      if (setError) setError('Please enter a destination.');
+      return;
+    }
+    if (!origin) {
+      if (setError) setError('Getting your location. Please try again in a moment.');
+      return;
+    }
 
-            console.log('Suggestions response:', data);
+    // 👇 tell parent to clear old routes right away
+    if (typeof onNewRequest === 'function') {
+      onNewRequest();
+    }
 
-            if (data.suggestions && data.suggestions.length > 0) {
-                setSuggestions(data.suggestions);
-                setShowSuggestions(true);
-            } else {
-                setSuggestions([]);
-                setShowSuggestions(false);
-            }
-        } catch (error) {
-            console.error('Error fetching suggestions:', error);
-            setSuggestions([]);
-        }
-    };
+    if (setLoading) setLoading(true);
+    if (setError) setError(null);
 
-    // Retrieve full details when a suggestion is selected
-    const retrieveSuggestion = async (mapboxId) => {
-        try {
-            const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;
-            const retrieveUrl = `https://api.mapbox.com/search/searchbox/v1/retrieve/${mapboxId}?session_token=${sessionToken}&access_token=${MAPBOX_TOKEN}`;
+    try {
+      const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;
+      const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001';
 
-            console.log('Retrieving suggestion:', mapboxId);
-            const response = await fetch(retrieveUrl);
-            const data = await response.json();
+      let destCoords = selectedCoords;
 
-            console.log('Retrieve response:', data);
+      if (!destCoords) {
+        const forwardUrl = `https://api.mapbox.com/search/searchbox/v1/forward?q=${encodeURIComponent(
+          destination
+        )}&access_token=${MAPBOX_TOKEN}`;
 
-            if (data.features && data.features.length > 0) {
-                const feature = data.features[0];
-                const coords = {
-                    lng: feature.geometry.coordinates[0],
-                    lat: feature.geometry.coordinates[1]
-                };
+        const response = await fetch(forwardUrl);
+        const data = await response.json();
 
-                // Set the destination text to the full address
-                setDestination(feature.properties.full_address || feature.properties.name);
-                setShowSuggestions(false);
-                setSuggestions([]);
-
-                // Generate new session token for next search
-                setSessionToken(generateUUID());
-
-                return coords;
-            }
-        } catch (error) {
-            console.error('Error retrieving suggestion:', error);
-            if (setError) setError('Failed to retrieve location details');
-        }
-        return null;
-    };
-
-    // Handle destination input change
-    const handleDestinationChange = (e) => {
-        const value = e.target.value;
-        setDestination(value);
-        setSelectedCoords(null); // Clear stored coords when user types
-        fetchSuggestions(value);
-    };
-
-    // Handle suggestion selection
-    const handleSuggestionClick = async (suggestion) => {
-        const coords = await retrieveSuggestion(suggestion.mapbox_id);
-        if (coords) {
-            setSelectedCoords(coords); // Store coordinates for route calculation
-        }
-    };
-
-    const handleSubmit = async () => {
-        if (!destination) {
-            if (setError) setError('Please enter a destination.');
-            return;
-        }
-        if (!origin) {
-            if (setError) setError('Getting your location. Please try again in a moment.');
-            return;
+        if (!data.features || data.features.length === 0) {
+          throw new Error('Destination not found. Please try a different address.');
         }
 
-        if (setLoading) setLoading(true);
-        if (setError) setError(null);
+        destCoords = {
+          lng: data.features[0].geometry.coordinates[0],
+          lat: data.features[0].geometry.coordinates[1],
+        };
+      }
 
-        try {
-            const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;
-            const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001';
+      const requestPayload = {
+        origin,
+        destination: destCoords,
+        safetyLevel: (selectedLevel || 'Balanced').toLowerCase(),
+        timeOfDay: new Date().getHours(),
+      };
 
-            // Use stored coordinates if available (from suggestion selection)
-            let destCoords = selectedCoords;
+      const response = await fetch(`${API_URL}/api/route`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestPayload),
+      });
 
-            // Fallback to forward geocoding if no stored coordinates
-            if (!destCoords) {
-                const forwardUrl = `https://api.mapbox.com/search/searchbox/v1/forward?q=${encodeURIComponent(
-                    destination
-                )}&access_token=${MAPBOX_TOKEN}`;
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        console.error('Backend error:', errorData);
+        throw new Error(errorData.message || 'Failed to calculate route');
+      }
 
-                const response = await fetch(forwardUrl);
-                const data = await response.json();
+      const routeData = await response.json();
+      if (onRouteCalculated) onRouteCalculated(routeData);
+    } catch (err) {
+      console.error(err);
+      if (setError) setError(err.message);
+    } finally {
+      if (setLoading) setLoading(false);
+    }
+  };
 
-                if (!data.features || data.features.length === 0) {
-                    throw new Error('Destination not found. Please try a different address.');
-                }
-
-                destCoords = {
-                    lng: data.features[0].geometry.coordinates[0],
-                    lat: data.features[0].geometry.coordinates[1]
-                };
-            }
-
-            // Log the data being sent to backend
-            const requestPayload = {
-                origin,
-                destination: destCoords,
-                safetyLevel: (selectedLevel || 'Balanced').toLowerCase(),
-                timeOfDay: new Date().getHours(),
-            };
-
-            console.log('Sending to backend:', JSON.stringify(requestPayload, null, 2));
-            console.log('Origin:', JSON.stringify(origin));
-            console.log('Destination:', JSON.stringify(destCoords));
-
-            // Call backend
-            const response = await fetch(`${API_URL}/api/route`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(requestPayload),
-            });
-
-            if (!response.ok) {
-                const errorData = await response.json().catch(() => ({}));
-                console.error('Backend error:', errorData);
-                throw new Error(errorData.message || 'Failed to calculate route');
-            }
-
-            const routeData = await response.json();
-            console.log('Route data received:', routeData);
-            if (onRouteCalculated) onRouteCalculated(routeData);
-        } catch (err) {
-            console.error(err);
-            if (setError) setError(err.message);
-        } finally {
-            if (setLoading) setLoading(false);
-        }
-    };
-
-    return (
-    <div className="route-card px-4 py-5 flex flex-col gap-5 bg-white rounded-xl" >
+  return (
+    <div className="route-card px-4 py-5 flex flex-col gap-5 bg-white rounded-xl">
       <div>
         <label className="block text-sm font-medium mb-2 text-gray-700">
           Your location
@@ -302,14 +286,14 @@ const Route = ({
       </button>
 
       {error && (
-      <div className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 flex gap-2 items-start">
-        <span className="text-red-500 text-sm mt-0.5">⚠️</span>
-        <div className="text-sm text-red-700 leading-snug">
-          <p className="font-medium">Error</p>
-          <p className="text-xs">{error}</p>
+        <div className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 flex gap-2 items-start">
+          <span className="text-red-500 text-sm mt-0.5">⚠️</span>
+          <div className="text-sm text-red-700 leading-snug">
+            <p className="font-medium">Error</p>
+            <p className="text-xs">{error}</p>
+          </div>
         </div>
-      </div>
-    )}
+      )}
     </div>
   );
 };

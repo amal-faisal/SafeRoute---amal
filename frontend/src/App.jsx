@@ -15,19 +15,25 @@ function App() {
   const [error, setError] = useState(null);
   const [sheetOpen, setSheetOpen] = useState(true); // mobile sheet
 
+  // called by Route.jsx *after* backend returns
   const handleRouteCalculated = (routeData) => {
-    // Handle the new multi-route response structure
     if (routeData?.primaryRoute) {
       setPrimaryRoute(routeData.primaryRoute);
       setAlternativeRoutes(routeData.alternativeRoutes || []);
       setSelectedRouteIndex(0);
     } else {
-      // Fallback for old single-route format
       setPrimaryRoute(routeData);
       setAlternativeRoutes([]);
       setSelectedRouteIndex(0);
     }
     setError(null);
+  };
+
+  // called by Route.jsx *before* starting a new request
+  const handleNewRequest = () => {
+    setPrimaryRoute(null);
+    setAlternativeRoutes([]);
+    setSelectedRouteIndex(0);
   };
 
   const handleRouteSelect = (index) => {
@@ -65,13 +71,14 @@ function App() {
             {/* Route card – set the width here */}
             <Route
               onRouteCalculated={handleRouteCalculated}
+              onNewRequest={handleNewRequest}
               setLoading={setLoading}
               setError={setError}
               error={error}
             />
 
-            {/* Alternatives – force it to same width */}
-            {allRoutes.length > 1 && (
+            {/* Alternatives – only show when we have multiple and not loading */}
+            {!loading && allRoutes.length > 1 && (
               <RouteAlternatives
                 primaryRoute={primaryRoute}
                 alternativeRoutes={alternativeRoutes}
@@ -89,7 +96,6 @@ function App() {
             )}
           </div>
         </div>
-
 
         {/* RIGHT PANEL */}
         <div
@@ -115,11 +121,13 @@ function App() {
         <div className="space-y-4 mb-4">
           <Route
             onRouteCalculated={handleRouteCalculated}
+            onNewRequest={handleNewRequest}
             setLoading={setLoading}
             setError={setError}
+            error={error}
           />
 
-          {allRoutes.length > 1 && (
+          {!loading && allRoutes.length > 1 && (
             <RouteAlternatives
               primaryRoute={primaryRoute}
               alternativeRoutes={alternativeRoutes}
