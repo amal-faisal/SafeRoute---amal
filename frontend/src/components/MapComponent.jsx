@@ -38,6 +38,11 @@ function MapComponent({ route }) {
     if (route && route.features && route.features[0] && mapRef.current) {
       const coordinates = route.features[0].geometry.coordinates;
       
+      // console.log('MapComponent received route with', coordinates.length, 'coordinate points');
+      // console.log('First 3 coordinates:', coordinates.slice(0, 3));
+      // console.log('Last 3 coordinates:', coordinates.slice(-3));
+      // console.log('Full GeoJSON structure:', JSON.stringify(route, null, 2));
+      
       // Calculate bounds
       const bounds = coordinates.reduce(
         (bounds, coord) => {

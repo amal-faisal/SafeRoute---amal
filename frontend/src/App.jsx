@@ -3,27 +3,53 @@ import MapComponent from './components/MapComponent';
 import Header from './components/Header';
 import Route from './components/Route';
 import SafetyInsights from './components/SafetyInsights';
+import RouteSummary from './components/RouteSummary';
+import ErrorMessage from './components/ErrorMessage';
+import RouteAlternatives from './components/RouteAlternatives';
 import SafetyLevel from './components/SafetyLevel';
 import MobileBottomSheet from './components/MobileBottomSheet';
 import './App.css';
 
 function App() {
-  const [route, setRoute] = useState(null);
+  const [primaryRoute, setPrimaryRoute] = useState(null);
+  const [alternativeRoutes, setAlternativeRoutes] = useState([]);
+  const [selectedRouteIndex, setSelectedRouteIndex] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [selectedLevel, setSelectedLevel] = useState('Balanced');
   const [sheetOpen, setSheetOpen] = useState(true); // mobile sheet
 
   const handleRouteCalculated = (routeData) => {
-    setRoute(routeData);
+    // Handle the new multi-route response structure
+    if (routeData?.primaryRoute) {
+      setPrimaryRoute(routeData.primaryRoute);
+      setAlternativeRoutes(routeData.alternativeRoutes || []);
+      setSelectedRouteIndex(0);
+    } else {
+      // Fallback for old single-route format
+      setPrimaryRoute(routeData);
+      setAlternativeRoutes([]);
+      setSelectedRouteIndex(0);
+    }
     setError(null);
   };
 
+  const handleRouteSelect = (index) => {
+    setSelectedRouteIndex(index);
+  };
+
+  // Build list of all routes and get the currently selected one
+  const allRoutes = [primaryRoute, ...alternativeRoutes].filter(Boolean);
+  const currentRoute = allRoutes[selectedRouteIndex] || primaryRoute;
+
   return (
     <>
+      {/* global error bar from main */}
+      <ErrorMessage error={error} onDismiss={() => setError(null)} />
+
       {/* MAP BEHIND EVERYTHING */}
       <div className="fixed inset-0 z-0">
-        <MapComponent route={route} />
+        <MapComponent route={currentRoute} />
       </div>
 
       {/* DESKTOP / LARGE SCREENS */}
@@ -51,9 +77,15 @@ function App() {
             />
           </div>
 
-          {error && (
-            <div className="bg-red-100 text-red-700 px-3 py-2 rounded">
-              {error}
+          {/* show alternatives on desktop too if back-end returned them */}
+          {allRoutes.length > 1 && (
+            <div className="w-full max-w-sm">
+              <RouteAlternatives
+                primaryRoute={primaryRoute}
+                alternativeRoutes={alternativeRoutes}
+                selectedRouteIndex={selectedRouteIndex}
+                onRouteSelect={handleRouteSelect}
+              />
             </div>
           )}
 
@@ -69,6 +101,11 @@ function App() {
               onLevelChange={setSelectedLevel}
             />
           </div>
+
+          {/* optional summary from main */}
+          <div className="w-full max-w-sm">
+            <RouteSummary route={currentRoute} />
+          </div>
         </div>
 
         {/* RIGHT PANEL */}
@@ -81,14 +118,17 @@ function App() {
           "
         >
           <div className="w-full max-w-xs lg:max-w-sm">
-            <SafetyInsights route={route} />
+            <SafetyInsights route={currentRoute} />
           </div>
         </div>
       </div>
 
       {/* MOBILE / TABLET VIEW */}
-      {/* draggable bottom sheet (mobile only) */}
-      <MobileBottomSheet isOpen={sheetOpen} onClose={() => setSheetOpen(false)} onOpen={() => setSheetOpen(true)}>
+      <MobileBottomSheet
+        isOpen={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        onOpen={() => setSheetOpen(true)}
+      >
         <div className="space-y-4 mb-4">
           <Route
             selectedLevel={selectedLevel}
@@ -96,22 +136,25 @@ function App() {
             setLoading={setLoading}
             setError={setError}
           />
+
           <SafetyLevel
             selectedLevel={selectedLevel}
             onLevelChange={setSelectedLevel}
           />
 
-          {/* Center this box */}
-          <div className="flex justify-center">
-            <SafetyInsights route={route} />
-          </div>
+          {allRoutes.length > 1 && (
+            <RouteAlternatives
+              primaryRoute={primaryRoute}
+              alternativeRoutes={alternativeRoutes}
+              selectedRouteIndex={selectedRouteIndex}
+              onRouteSelect={handleRouteSelect}
+            />
+          )}
+
+          <SafetyInsights route={currentRoute} />
+          <RouteSummary route={currentRoute} />
         </div>
 
-        {error && (
-          <div className="bg-red-100 text-red-700 px-3 py-2 rounded">
-            {error}
-          </div>
-        )}
         {loading && (
           <div className="bg-slate-900/80 text-white px-3 py-2 rounded mt-2">
             Calculating safe route...
