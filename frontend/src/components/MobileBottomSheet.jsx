@@ -1,8 +1,8 @@
 import { useState, useRef } from "react";
 
-const DRAG_CLOSE_THRESHOLD = 80; // px
-const DRAG_OPEN_THRESHOLD = 80;  // px
-const PEEK_HEIGHT = 36;          // visible when closed
+const DRAG_CLOSE_THRESHOLD = 80;
+const DRAG_OPEN_THRESHOLD = 80;
+const PEEK_HEIGHT = 36; 
 
 export default function MobileBottomSheet({
   isOpen,
