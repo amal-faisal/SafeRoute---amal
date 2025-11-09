@@ -3,10 +3,8 @@ import MapComponent from './components/MapComponent';
 import Header from './components/Header';
 import Route from './components/Route';
 import SafetyInsights from './components/SafetyInsights';
-import RouteSummary from './components/RouteSummary';
 import ErrorMessage from './components/ErrorMessage';
 import RouteAlternatives from './components/RouteAlternatives';
-import SafetyLevel from './components/SafetyLevel';
 import MobileBottomSheet from './components/MobileBottomSheet';
 import './App.css';
 
@@ -16,7 +14,6 @@ function App() {
   const [selectedRouteIndex, setSelectedRouteIndex] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [selectedLevel, setSelectedLevel] = useState('Balanced');
   const [sheetOpen, setSheetOpen] = useState(true); // mobile sheet
 
   const handleRouteCalculated = (routeData) => {
@@ -68,45 +65,34 @@ function App() {
             lg:w-auto
           "
         >
-          <div className="w-full max-w-sm">
+          <div className="flex flex-col gap-6">
+            {/* Route card – set the width here */}
             <Route
-              selectedLevel={selectedLevel}
               onRouteCalculated={handleRouteCalculated}
               setLoading={setLoading}
               setError={setError}
             />
-          </div>
 
-          {/* show alternatives on desktop too if back-end returned them */}
-          {allRoutes.length > 1 && (
-            <div className="w-full max-w-sm">
+            {/* Alternatives – force it to same width */}
+            {allRoutes.length > 1 && (
               <RouteAlternatives
                 primaryRoute={primaryRoute}
                 alternativeRoutes={alternativeRoutes}
                 selectedRouteIndex={selectedRouteIndex}
                 onRouteSelect={handleRouteSelect}
               />
-            </div>
-          )}
+            )}
 
-          {loading && (
-            <div className="bg-slate-900/80 text-white px-3 py-2 rounded">
-              Calculating safe route...
-            </div>
-          )}
-
-          <div className="w-full max-w-sm">
-            <SafetyLevel
-              selectedLevel={selectedLevel}
-              onLevelChange={setSelectedLevel}
-            />
-          </div>
-
-          {/* optional summary from main */}
-          <div className="w-full max-w-sm">
-            <RouteSummary route={currentRoute} />
+            {loading && (
+              <div className="w-full max-w-lg">
+                <div className="bg-slate-900/80 text-white px-3 py-2 rounded">
+                  Calculating safe route...
+                </div>
+              </div>
+            )}
           </div>
         </div>
+
 
         {/* RIGHT PANEL */}
         <div
@@ -131,15 +117,9 @@ function App() {
       >
         <div className="space-y-4 mb-4">
           <Route
-            selectedLevel={selectedLevel}
             onRouteCalculated={handleRouteCalculated}
             setLoading={setLoading}
             setError={setError}
-          />
-
-          <SafetyLevel
-            selectedLevel={selectedLevel}
-            onLevelChange={setSelectedLevel}
           />
 
           {allRoutes.length > 1 && (
@@ -151,8 +131,9 @@ function App() {
             />
           )}
 
-          <SafetyInsights route={currentRoute} />
-          <RouteSummary route={currentRoute} />
+          <div className="flex justify-center">
+            <SafetyInsights route={currentRoute} />
+          </div>
         </div>
 
         {loading && (

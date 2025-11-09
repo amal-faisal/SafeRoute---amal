@@ -38,7 +38,7 @@ function RouteAlternatives({ primaryRoute, alternativeRoutes, selectedRouteIndex
   };
 
   return (
-    <div className="bg-white rounded-xl shadow-lg p-4 max-w-md">
+    <div className="route-card bg-white rounded-xl shadow-lg p-4">
       <div className="flex items-center gap-2 mb-4">
         <RouteIcon className="w-5 h-5 text-indigo-600" />
         <h3 className="font-bold text-gray-900">
