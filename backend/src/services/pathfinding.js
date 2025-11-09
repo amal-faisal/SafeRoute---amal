@@ -1,10 +1,71 @@
 const MAPBOX_TOKEN = process.env.VITE_MAPBOX_TOKEN;
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
+
+async function generateAISummary(route, timeOfDay, safetyLevel) {
+  try {
+    console.log('🤖 Generating AI summary...');
+    console.log('Route data:', {
+      duration: route.duration,
+      distance: route.distance,
+      safetyScore: route.safetyScore,
+      safetyLevel: route.safetyLevel
+    });
+
+    const durationMinutes = Math.round(route.duration / 60);
+    const distanceKm = (route.distance / 1000).toFixed(2);
+    const isNight = isNightTime(timeOfDay);
+
+    const prompt = `You are a friendly safety advisor for a walking route app. Based on these route details, give a brief, friendly 2-3 sentence safety summary:
+
+Route: ${durationMinutes} min walk, ${distanceKm} km
+Safety Score: ${route.safetyScore}/100
+Safety Level: ${route.safetyLevel}
+Time of Day: ${isNight ? 'Night (after 8pm or before 6am)' : 'Daytime'}
+User Preference: ${safetyLevel}
+
+Focus on: Provide an overall safety assessment for this route. Highlight one key safety concern or hazard to be aware of. Include one quick tip for staying safe (if relevant).
+Keep it conversational, reassuring, and friendly. Avoid bullet points or lists. Do not start your sentences with the word "Okay"`;
+
+
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{
+            parts: [{ text: prompt }]
+          }],
+          generationConfig: {
+            temperature: 0.7,
+            maxOutputTokens: 150,
+          }
+        })
+      }
+    );
+
+    const data = await response.json();
+
+    if (data.candidates && data.candidates[0]?.content?.parts?.[0]?.text) {
+      const aiText = data.candidates[0].content.parts[0].text.trim();
+      console.log('✨ AI Generated text:', aiText);
+      return aiText;
+    }
+
+    // Fallback if API fails
+    return generateExplanation(route, route.safetyScore, getSafetyWeight(safetyLevel));
+
+  } catch (error) {
+    // Fallback to original explanation
+    return generateExplanation(route, route.safetyScore, getSafetyWeight(safetyLevel));
+  }
+}
 
 async function calculateSafeRoute({ origin, destination, safetyLevel, timeOfDay }) {
   // Calculate straight-line distance to check if it's walkable
   const distance = calculateDistance(origin, destination);
   console.log(`Straight-line distance between points: ${(distance / 1000).toFixed(2)} km`);
-  
+
   // Check if distance is too far for walking (more than 50km is unrealistic for walking)
   if (distance > 50000) { // More than 50km
     const distanceKm = (distance / 1000).toFixed(1);
@@ -72,6 +133,15 @@ async function calculateSafeRoute({ origin, destination, safetyLevel, timeOfDay 
   const realRoutes = sortedRoutes.filter(route => !route.isSynthetic);
   const syntheticRoutes = sortedRoutes.filter(route => route.isSynthetic);
   const orderedRoutes = [...realRoutes, ...syntheticRoutes];
+
+  // Generate AI explanations for ALL routes (not just primary)
+  await Promise.all(
+    orderedRoutes.map(async (route, index) => {
+      const aiExplanation = await generateAISummary(route, timeOfDay, safetyLevel);
+      route.explanation = aiExplanation;
+      route.features[0].properties.explanation = aiExplanation;
+    })
+  );
 
   // Return all routes with the primary route first
   return {
@@ -145,7 +215,7 @@ async function scoreRouteForSafety(route, timeOfDay, safetyWeight, routeIndex = 
         distance: route.distance,
         safetyScore: adjustedScore,
         safetyLevel: getSafetyLevel(adjustedScore),
-        explanation: generateExplanation(route, adjustedScore, safetyWeight),
+        // explanation: generateExplanation(route, adjustedScore, safetyWeight),
         routeIndex: routeIndex
       }
     }],
@@ -153,7 +223,7 @@ async function scoreRouteForSafety(route, timeOfDay, safetyWeight, routeIndex = 
     duration: route.duration,
     distance: route.distance,
     safetyLevel: getSafetyLevel(adjustedScore),
-    explanation: generateExplanation(route, adjustedScore, safetyWeight),
+    // explanation: generateExplanation(route, adjustedScore, safetyWeight),
     routeIndex: routeIndex
   };
 }
@@ -243,9 +313,9 @@ async function generateSyntheticAlternative({ origin, destination, baseRoute, ti
           continue;
         }
 
-  const scoredAlt = await scoreRouteForSafety(altRoute, timeOfDay, safetyWeight, nextIndex);
-  scoredAlt.isSynthetic = true;
-  return scoredAlt;
+        const scoredAlt = await scoreRouteForSafety(altRoute, timeOfDay, safetyWeight, nextIndex);
+        scoredAlt.isSynthetic = true;
+        return scoredAlt;
       } catch (error) {
         console.warn('Synthetic alternative generation failed:', error.message);
       }
