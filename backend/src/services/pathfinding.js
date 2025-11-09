@@ -1,10 +1,61 @@
 const MAPBOX_TOKEN = process.env.VITE_MAPBOX_TOKEN;
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
+
+async function generateAISummary(route, timeOfDay, safetyLevel) {
+  try {
+    const durationMinutes = Math.round(route.duration / 60);
+    const distanceKm = (route.distance / 1000).toFixed(2);
+    const isNight = isNightTime(timeOfDay);
+
+    const prompt = `You are a friendly safety advisor for a walking route app. Based on these route details, give a brief, friendly 2-3 sentence safety summary:
+
+Route: ${durationMinutes} min walk, ${distanceKm} km
+Safety Score: ${route.safetyScore}/100
+Safety Level: ${route.safetyLevel}
+Time of Day: ${isNight ? 'Night (after 8pm or before 6am)' : 'Daytime'}
+User Preference: ${safetyLevel}
+
+Focus on: Is this route generally safe? One key thing to be aware of. One quick tip if relevant.
+Keep it conversational and reassuring. Don't use bullet points or lists.`;
+
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${GEMINI_API_KEY}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{
+            parts: [{ text: prompt }]
+          }],
+          generationConfig: {
+            temperature: 0.7,
+            maxOutputTokens: 150,
+          }
+        })
+      }
+    );
+
+    const data = await response.json();
+
+    if (data.candidates && data.candidates[0]?.content?.parts?.[0]?.text) {
+      return data.candidates[0].content.parts[0].text.trim();
+    }
+
+    // Fallback if API fails
+    return generateExplanation(route, route.safetyScore, getSafetyWeight(safetyLevel));
+
+  } catch (error) {
+    console.error('Gemini API error:', error);
+    // Fallback to original explanation
+    return generateExplanation(route, route.safetyScore, getSafetyWeight(safetyLevel));
+  }
+}
 
 async function calculateSafeRoute({ origin, destination, safetyLevel, timeOfDay }) {
   // Calculate straight-line distance to check if it's walkable
   const distance = calculateDistance(origin, destination);
   console.log(`Straight-line distance between points: ${(distance / 1000).toFixed(2)} km`);
-  
+
   // Check if distance is too far for walking (more than 50km is unrealistic for walking)
   if (distance > 50000) { // More than 50km
     const distanceKm = (distance / 1000).toFixed(1);
@@ -48,10 +99,19 @@ async function calculateSafeRoute({ origin, destination, safetyLevel, timeOfDay 
         altData.routes.map(route => scoreRouteForSafety(route, timeOfDay, safetyWeight))
       );
 
+      // Generate AI summary 
+      const aiExplanation = await generateAISummary(scoredRoute, timeOfDay, safetyLevel);
+      scoredRoute.explanation = aiExplanation;
+      scoredRoute.features[0].properties.explanation = aiExplanation;
+
       // Return route with best safety score
       return allScoredRoutes.sort((a, b) => b.safetyScore - a.safetyScore)[0];
     }
   }
+  // Generate AI summary
+  const aiExplanation = await generateAISummary(scoredRoute, timeOfDay, safetyLevel);
+  scoredRoute.explanation = aiExplanation;
+  scoredRoute.features[0].properties.explanation = aiExplanation;
 
   return scoredRoute;
 }
@@ -120,14 +180,14 @@ async function scoreRouteForSafety(route, timeOfDay, safetyWeight) {
         distance: route.distance,
         safetyScore: adjustedScore,
         safetyLevel: getSafetyLevel(adjustedScore),
-        explanation: generateExplanation(route, adjustedScore, safetyWeight)
+        // explanation: generateExplanation(route, adjustedScore, safetyWeight)
       }
     }],
     safetyScore: adjustedScore,
     duration: route.duration,
     distance: route.distance,
     safetyLevel: getSafetyLevel(adjustedScore),
-    explanation: generateExplanation(route, adjustedScore, safetyWeight)
+    // explanation: generateExplanation(route, adjustedScore, safetyWeight)
   };
 }
 
