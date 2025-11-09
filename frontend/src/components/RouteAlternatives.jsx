@@ -49,7 +49,6 @@ function RouteAlternatives({ primaryRoute, alternativeRoutes, selectedRouteIndex
       <div className="space-y-3">
         {allRoutes.map((route, index) => {
           const isSelected = index === selectedRouteIndex;
-          const isPrimary = index === 0;
 
           return (
             <button
@@ -62,16 +61,9 @@ function RouteAlternatives({ primaryRoute, alternativeRoutes, selectedRouteIndex
               }`}
             >
               <div className="flex items-start justify-between mb-2">
-                <div className="flex items-center gap-2">
-                  {isPrimary && (
-                    <span className="text-xs font-bold px-2 py-1 bg-indigo-600 text-white rounded">
-                      RECOMMENDED
-                    </span>
-                  )}
-                  <span className="text-sm font-semibold text-gray-700">
-                    Route {index + 1}
-                  </span>
-                </div>
+                <span className="text-sm font-semibold text-gray-700">
+                  Route {index + 1}
+                </span>
                 <span
                   className={`text-xs font-semibold px-2 py-1 rounded ${getSafetyColor(
                     route.safetyLevel

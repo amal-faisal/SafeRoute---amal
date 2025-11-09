@@ -4,7 +4,8 @@ const Route = ({
     selectedLevel,
     onRouteCalculated,
     setLoading,
-    setError
+    setError,
+    error,
 }) => {
     const [destination, setDestination] = useState('');
     const [origin, setOrigin] = useState(null);
@@ -294,11 +295,21 @@ const Route = ({
       </div>
 
       <button
-        className="w-full px-3 py-2 text-white font-medium rounded-lg bg-black hover:opacity-90"
+        className="w-full px-3 py-2 text-white font-medium rounded-lg bg-indigo-600 hover:opacity-90"
         onClick={handleSubmit}
       >
         Find safe route
       </button>
+
+      {error && (
+      <div className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 flex gap-2 items-start">
+        <span className="text-red-500 text-sm mt-0.5">⚠️</span>
+        <div className="text-sm text-red-700 leading-snug">
+          <p className="font-medium">Error</p>
+          <p className="text-xs">{error}</p>
+        </div>
+      </div>
+    )}
     </div>
   );
 };

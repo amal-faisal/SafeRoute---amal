@@ -3,7 +3,6 @@ import MapComponent from './components/MapComponent';
 import Header from './components/Header';
 import Route from './components/Route';
 import SafetyInsights from './components/SafetyInsights';
-import ErrorMessage from './components/ErrorMessage';
 import RouteAlternatives from './components/RouteAlternatives';
 import MobileBottomSheet from './components/MobileBottomSheet';
 import './App.css';
@@ -41,9 +40,6 @@ function App() {
 
   return (
     <>
-      {/* global error bar from main */}
-      <ErrorMessage error={error} onDismiss={() => setError(null)} />
-
       {/* MAP BEHIND EVERYTHING */}
       <div className="fixed inset-0 z-0">
         <MapComponent route={currentRoute} />
@@ -71,6 +67,7 @@ function App() {
               onRouteCalculated={handleRouteCalculated}
               setLoading={setLoading}
               setError={setError}
+              error={error}
             />
 
             {/* Alternatives – force it to same width */}
